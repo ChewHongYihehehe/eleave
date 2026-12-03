@@ -29,6 +29,8 @@ export default function NewEmployee() {
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [date, setDate] = useState('')
+  const [ic, setIc] = useState('')
+  const [wa, setWa] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   if (auth.status !== 'ready') return <AuthStatus state={auth} />
@@ -44,6 +46,8 @@ export default function NewEmployee() {
       password: part ? undefined : password,
       full_name: name,
       date_of_commencement: date,
+      ic_number: ic.trim() || undefined,
+      whatsapp_phone: wa.trim() || undefined,
       employment_type: type,
       role: part ? 'staff' : role,
       holiday_group: group,
@@ -90,6 +94,8 @@ export default function NewEmployee() {
         </Row>
         {!part && <Row label={t('initialPassword')}><input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="≥ 6" className="w-32 bg-transparent text-right placeholder:text-gray-300" /></Row>}
         <Row label={t('commencement')}><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-transparent text-right" /></Row>
+        <Row label={`${t('icNumber')} (${t('optional')})`}><input value={ic} onChange={(e) => setIc(e.target.value)} placeholder="000000-00-0000" className="w-40 bg-transparent text-right placeholder:text-gray-300" /></Row>
+        <Row label={`${t('whatsappPhone')} (${t('optional')})`}><input value={wa} onChange={(e) => setWa(e.target.value)} inputMode="tel" placeholder="012-345 6789" className="w-40 bg-transparent text-right placeholder:text-gray-300" /></Row>
       </Card>
       {part && <p className="mx-5 mt-3 text-xs text-gray-400">{t('noLogin')}</p>}
       {error && <p className="mx-4 mt-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm text-[#F5222D]">{error}</p>}

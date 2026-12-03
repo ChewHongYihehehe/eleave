@@ -43,6 +43,8 @@ export type StaffRow = {
   annual_leave_entitlement_override: number | null
   is_active: boolean
   holiday_group?: string | null
+  ic_number?: string | null
+  whatsapp_phone?: string | null
 }
 
 export type Action = 'approve' | 'reject' | 'cancel' | 'confirm_cancellation' | 'decline_cancellation'

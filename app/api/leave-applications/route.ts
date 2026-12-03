@@ -14,6 +14,7 @@ import { malaysiaToday, toLocalDateStr } from '@/lib/dateUtils'
 import { logAudit } from '@/lib/auditLog'
 import { holidayDatesForGroup } from '@/lib/holidays'
 import { appLink, esc, fmtDays, fmtRange, notifyEmployee, notifyManagers } from '@/lib/telegram'
+import { WA_TEMPLATES } from '@/lib/whatsapp'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 新增请假申请 —— 唯一能写入 leave_applications 的入口。
@@ -324,7 +325,7 @@ export async function POST(request: NextRequest) {
       `📝 <b>Leave recorded for you</b>\nYour manager recorded ${typeLabel} leave:\n${when}\nStatus: approved`
     )
   } else {
-    const link = appLink('/approve')
+    const link = appLink(`/approve/${inserted.id}`)
     await notifyManagers(
       [
         '🆕 <b>New leave request</b>',
@@ -340,6 +341,16 @@ export async function POST(request: NextRequest) {
           { text: '✅ Approve', callback_data: `a:${inserted.id}` },
           { text: '❌ Reject', callback_data: `r:${inserted.id}` },
         ],
+      },
+      {
+        template: WA_TEMPLATES.newRequest,
+        params: [
+          target.full_name,
+          `${LEAVE_TYPE_LABELS[leaveType] ?? leaveType}, ${fmtRange(startDate, actualEndDate, isHalfDay ? halfDayPeriod : null)} (${fmtDays(totalDays)})`,
+          reason ? reason.slice(0, 200) : '-',
+          link ?? '-',
+        ],
+        buttonPayloads: [`a:${inserted.id}`, `r:${inserted.id}`],
       }
     )
   }

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from './supabaseAdmin'
+import { waNotifyEmployee, waNotifyManagers, type WaManagerNotice } from './whatsapp'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Telegram 通知(只给服务器端的 API route 用)。
@@ -124,6 +125,8 @@ export async function answerCallback(callbackQueryId: string, text?: string, sho
 
 /** 通知某一位员工(没绑定 Telegram 就静默跳过) */
 export async function notifyEmployee(employeeId: string, html: string): Promise<void> {
+  // WhatsApp 也发一份(有填号码才会发;见 lib/whatsapp.ts)
+  await waNotifyEmployee(employeeId, html)
   if (!BOT_TOKEN) return
   try {
     const { data } = await supabaseAdmin
@@ -146,8 +149,11 @@ export async function notifyEmployee(employeeId: string, html: string): Promise<
 export async function notifyManagers(
   html: string,
   excludeEmployeeId?: string,
-  options?: { applicationId: string; buttons: InlineButton[] }
+  options?: { applicationId: string; buttons: InlineButton[] },
+  wa?: WaManagerNotice
 ): Promise<void> {
+  // WhatsApp 也发一份(模板消息,带「批准 / 拒绝」按钮;见 lib/whatsapp.ts)
+  if (wa) await waNotifyManagers(wa, excludeEmployeeId)
   if (!BOT_TOKEN) return
   try {
     const { data } = await supabaseAdmin

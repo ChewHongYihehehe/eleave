@@ -56,6 +56,93 @@
     -d '{"password":"新密码"}'
   ```
 
+## WhatsApp 通知(官方 WhatsApp Cloud API)
+
+和 Telegram 通知内容一样,另外用 WhatsApp 发一份。直接由网站(Vercel)发送,**不需要另外开着任何电脑**。
+
+| 谁收到 | 什么时候 | 用哪个模板 |
+|---|---|---|
+| 负责人 | 员工提交新申请(带 **Approve / Reject** 按钮) | `leave_new_request` |
+| 负责人 | 员工申请取消已批准的假(带 **Confirm cancel / Decline** 按钮) | `leave_cancel_request` |
+| 负责人 | 上班日早上,还有待批申请时 | `leave_reminder` |
+| 申请人 | 批准 / 拒绝 / 被取消 / 取消申请有结果 / 负责人替他补录 | `leave_update` |
+
+- 负责人按 **Approve / Confirm cancel** 就完成;按 **Reject / Decline** 后,系统请他打字回复原因,发出后才完成(和网页一样,拒绝一定要原因)。回 `skip` 可放弃。
+- 有人处理后,别的负责人再按同一条通知的按钮,会收到"已被处理"。
+- 员工发任何消息给公司号码,会收到说明和请假网址(不能在 WhatsApp 里打字请假)。
+- 只有在 `/manage` 填了 **WhatsApp 号码** 的人才会收到。负责人按按钮时,系统也是用这个号码认人。
+
+### 一次性设定
+
+1. **Supabase**:SQL Editor 重新执行整份 `supabase/schema.sql`(加 `ic_number`、`whatsapp_phone` 栏位和 `whatsapp_reason_prompts` 表,不动现有资料)。**先做这一步再部署**,否则员工管理页会读不到资料。
+2. **Meta 后台建 4 个模板**:WhatsApp Manager → Message templates → Create template,类别选 **Utility**,语言选 **English**。名称和内容照下面一字不差(`{{1}}` 这些要保留)。审核通常几小时到一两天。
+3. **Vercel → Settings → Environment Variables** 新增:
+
+   | 名称 | 值 |
+   |---|---|
+   | `WHATSAPP_TOKEN` | System User 的永久访问令牌 |
+   | `WHATSAPP_PHONE_NUMBER_ID` | API Setup 页面上正式号码的 Phone number ID |
+   | `WHATSAPP_APP_SECRET` | App 设定 → Basic → App secret |
+   | `WHATSAPP_VERIFY_TOKEN` | 自己编一串字母数字(Webhook 设定要填一样的) |
+   | `APP_URL` | `https://eleave-gamma.vercel.app`(已有就不用改) |
+
+   填好后 **Redeploy** 一次,新的变量才会生效。
+4. **Webhook**:Meta App → WhatsApp → Configuration(或 Production setup → Configure Webhooks):
+   Callback URL 填 `https://eleave-gamma.vercel.app/api/whatsapp/webhook`,Verify token 填和 `WHATSAPP_VERIFY_TOKEN` 一样的字,按 **Verify and save**,然后订阅 **messages**。
+5. **发布 App**:App 设定 → Basic → Privacy Policy URL 填 `https://eleave-gamma.vercel.app/privacy`,然后把 App 切到 **Live / Publish**。没发布的话,收不到负责人按按钮的消息。
+6. 在 `/manage` 给负责人和员工填 WhatsApp 号码(`012-345 6789` 这种写法即可,会自动存成 `60123456789`)。
+
+### 4 个模板(照抄)
+
+**`leave_new_request`**(Body + 2 个 Quick reply 按钮:`Approve`、`Reject`)
+```
+New leave request from {{1}}.
+
+Leave: {{2}}
+Reason: {{3}}
+Details: {{4}}
+
+Tap Approve or Reject below.
+```
+范例值:`Ali bin Abu` / `Annual Leave, 10 Dec – 11 Dec 2026 (2 days)` / `Family matters` / `https://eleave-gamma.vercel.app/approve/123`
+
+**`leave_cancel_request`**(Body + 2 个 Quick reply 按钮:`Confirm cancel`、`Decline`)
+```
+Cancellation request from {{1}}.
+
+They want to cancel this approved leave: {{2}}
+Details: {{3}}
+
+Tap Confirm cancel or Decline below.
+```
+范例值:`Ali bin Abu` / `Annual Leave, 10 Dec – 11 Dec 2026 (2 days)` / `https://eleave-gamma.vercel.app/approve/123`
+
+**`leave_update`**(只有 Body)
+```
+Hi {{1}}, there is an update on your leave application.
+
+{{2}}
+
+You can view all your applications on the E-Leave website.
+```
+范例值:`Ali bin Abu` / `Leave approved · Annual Leave · 10 Dec – 11 Dec 2026 (2 days)`
+
+**`leave_reminder`**(只有 Body)
+```
+Good morning. There are {{1}} leave requests waiting for your decision.
+
+Review them here: {{2}}
+
+Thank you.
+```
+范例值:`3` / `https://eleave-gamma.vercel.app/approve`
+
+按钮的顺序要和上面一样(第一个是 Approve / Confirm cancel),系统是按顺序对应的。
+
+### 费用
+
+模板消息按条收费(马来西亚 Utility 类约 RM 0.06 一条,以 Meta 后台为准);负责人按按钮后 24 小时内的回复免费。按 25 人左右的公司估算,每月约 RM 4–6。
+
 ## Telegram 通知
 
 | 谁收到 | 什么时候 |

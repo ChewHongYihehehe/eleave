@@ -27,6 +27,9 @@ function LoginForm() {
   const { tr } = useTr()
   const searchParams = useSearchParams()
   const notice = searchParams.get('notice')
+  // 登录后要回去的页面(由 middleware 带过来)。只接受本站的相对路径,防止被拿来跳去别的网站。
+  const rawNext = searchParams.get('next') || ''
+  const next = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\') ? rawNext : null
   // 一进来先看是不是已经登录:是的话直接跳到该去的页面(装成桌面图标后,每次点开不用再登录一遍)
   const [checking, setChecking] = useState(!notice)
 
@@ -46,10 +49,10 @@ function LoginForm() {
         setChecking(false)
         return
       }
-      router.replace(profile.role === 'manager' ? '/calendar' : '/dashboard')
+      router.replace(next ?? (profile.role === 'manager' ? '/calendar' : '/dashboard'))
     })()
     return () => { cancelled = true }
-  }, [notice, router])
+  }, [notice, next, router])
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
@@ -91,7 +94,9 @@ function LoginForm() {
 
     setLoading(false)
 
-    if (profile.role === 'manager') {
+    if (next) {
+      router.push(next)
+    } else if (profile.role === 'manager') {
       router.push('/calendar')
     } else {
       router.push('/dashboard')

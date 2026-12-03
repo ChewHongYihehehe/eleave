@@ -1,5 +1,6 @@
 import { supabaseAdmin } from './supabaseAdmin'
 import { appLink, esc, fmtDays, fmtRange, sendTelegram } from './telegram'
+import { WA_TEMPLATES, waNotifyManagers } from './whatsapp'
 import { LEAVE_TYPE_LABELS, normalizeWorkWeek } from './leaveRules'
 import { malaysiaToday, parseLocalDate, toLocalDateStr } from './dateUtils'
 
@@ -99,11 +100,16 @@ export async function sendManagerReminders(opts: { force?: boolean } = {}): Prom
     .eq('is_active', true)
     .not('telegram_chat_id', 'is', null)
   const targets = (managers || []).filter((m) => m.telegram_chat_id)
-  if (targets.length === 0) return { sent: 0, skipped: 'no manager has connected Telegram', pending: pending.length, cancellations: cancellations.length }
 
   const text = buildReminderText({ pending, cancellations, names, today })
+  // WhatsApp:用 leave_reminder 模板(有填号码的负责人才会收到)
+  const queued = await waNotifyManagers({
+    template: WA_TEMPLATES.reminder,
+    params: [String(pending.length + cancellations.length), appLink('/approve') ?? '-'],
+  })
   const results = await Promise.allSettled(targets.map((m) => sendTelegram(m.telegram_chat_id as number, text)))
-  const sent = results.filter((r) => r.status === 'fulfilled' && r.value === true).length
+  const sent = results.filter((r) => r.status === 'fulfilled' && r.value === true).length + queued
+  if (sent === 0) return { sent: 0, skipped: 'no manager has WhatsApp or Telegram set up', pending: pending.length, cancellations: cancellations.length }
 
   if (!opts.force && sent > 0) {
     await supabaseAdmin

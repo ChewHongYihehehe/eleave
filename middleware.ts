@@ -42,17 +42,19 @@ export async function middleware(request: NextRequest) {
   )
 
   // 重定向时要把(可能刚刷新/清除的)登录 cookie 一起带过去
-  function redirect(to: string, notice?: string) {
+  function redirect(to: string, notice?: string, next?: string) {
     const url = request.nextUrl.clone()
     url.pathname = to
-    url.search = notice ? `?notice=${notice}` : ''
+    url.search = ''
+    if (notice) url.searchParams.set('notice', notice)
+    if (next) url.searchParams.set('next', next) // 登录后回到原本要去的页面(例如 WhatsApp 通知里的审批链接)
     const res = NextResponse.redirect(url)
     response.cookies.getAll().forEach((c) => res.cookies.set(c))
     return res
   }
 
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return redirect('/')
+  if (!user) return redirect('/', undefined, path + request.nextUrl.search)
 
   if (!needsProfile) return response
 

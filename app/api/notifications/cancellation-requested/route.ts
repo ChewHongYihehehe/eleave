@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { getActiveEmployee } from '@/lib/serverAuth'
 import { appLink, esc, fmtDays, fmtRange, notifyManagers } from '@/lib/telegram'
+import { WA_TEMPLATES } from '@/lib/whatsapp'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
 
 // 员工"申请取消已批准的假"目前是浏览器直接更新数据库(RLS 允许),服务器不会知道,
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
     .update({ cancellation_notified_at: new Date().toISOString() })
     .eq('id', app.id)
 
-  const link = appLink('/approve')
+  const link = appLink(`/approve/${app.id}`)
   await notifyManagers(
     [
       '↩️ <b>Cancellation request</b>',
@@ -55,6 +56,15 @@ export async function POST(request: NextRequest) {
         { text: '✅ Confirm cancel', callback_data: `cc:${app.id}` },
         { text: '❌ Decline', callback_data: `cd:${app.id}` },
       ],
+    },
+    {
+      template: WA_TEMPLATES.cancelRequest,
+      params: [
+        me.full_name,
+        `${LEAVE_TYPE_LABELS[app.leave_type] ?? app.leave_type}, ${fmtRange(app.start_date, app.end_date, app.is_half_day ? app.half_day_period : null)} (${fmtDays(app.total_days)})`,
+        link ?? '-',
+      ],
+      buttonPayloads: [`cc:${app.id}`, `cd:${app.id}`],
     }
   )
 

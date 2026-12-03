@@ -28,6 +28,8 @@ export default function EmployeeDetail() {
   const emp = staff.find((s) => s.id === id)
 
   const [date, setDate] = useState('')
+  const [ic, setIc] = useState('')
+  const [wa, setWa] = useState('')
   const [role, setRole] = useState('staff')
   const [group, setGroup] = useState('chinese')
   const [override, setOverride] = useState('')
@@ -40,11 +42,13 @@ export default function EmployeeDetail() {
   useEffect(() => {
     if (!emp) return
     setDate(emp.date_of_commencement)
+    setIc(emp.ic_number ?? '')
+    setWa(emp.whatsapp_phone ?? '')
     setRole(emp.role)
     setGroup(emp.holiday_group === 'malay' ? 'malay' : 'chinese')
     setOverride(emp.annual_leave_entitlement_override == null ? '' : String(emp.annual_leave_entitlement_override))
     setCarry(String(emp.annual_leave_carry_forward ?? 0))
-  }, [emp?.id, emp?.date_of_commencement, emp?.role, emp?.holiday_group, emp?.annual_leave_entitlement_override, emp?.annual_leave_carry_forward])
+  }, [emp?.id, emp?.date_of_commencement, emp?.ic_number, emp?.whatsapp_phone, emp?.role, emp?.holiday_group, emp?.annual_leave_entitlement_override, emp?.annual_leave_carry_forward])
 
   if (auth.status !== 'ready') return <AuthStatus state={auth} />
   if (!emp) {
@@ -55,6 +59,8 @@ export default function EmployeeDetail() {
   const isSelf = emp.id === me?.id
   const changes: [string, string | number | null][] = []
   if (date && date !== emp.date_of_commencement) changes.push(['date_of_commencement', date])
+  if (ic.trim() !== (emp.ic_number ?? '')) changes.push(['ic_number', ic.trim() === '' ? null : ic.trim()])
+  if (wa.trim() !== (emp.whatsapp_phone ?? '')) changes.push(['whatsapp_phone', wa.trim() === '' ? null : wa.trim()])
   if (full) {
     if (role !== emp.role) changes.push(['role', role])
     if (group !== (emp.holiday_group === 'malay' ? 'malay' : 'chinese')) changes.push(['holiday_group', group])
@@ -109,6 +115,12 @@ export default function EmployeeDetail() {
       <Card>
         <Row label={t('commencement')}>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-transparent text-right" />
+        </Row>
+        <Row label={t('icNumber')}>
+          <input value={ic} onChange={(e) => setIc(e.target.value)} placeholder="000000-00-0000" className="w-40 bg-transparent text-right placeholder:text-gray-300" />
+        </Row>
+        <Row label={t('whatsappPhone')}>
+          <input value={wa} onChange={(e) => setWa(e.target.value)} inputMode="tel" placeholder="012-345 6789" className="w-40 bg-transparent text-right placeholder:text-gray-300" />
         </Row>
         {full && (
           <>

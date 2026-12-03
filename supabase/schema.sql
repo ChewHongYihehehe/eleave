@@ -574,3 +574,33 @@ create trigger guard_owner_employee_row
 --       update employees set must_change_password = true where employment_type = 'full_time';
 -- ============================================================================
 alter table employees add column if not exists must_change_password boolean not null default false;
+
+
+-- ============================================================================
+-- 身份证号码(IC)
+--   只有员工本人和负责人读得到(沿用 employees 表原有的权限规则)。
+--   旧 Excel 里的 IC 可以用 supabase/import-ic-numbers.sql 按名字补进来。
+-- ============================================================================
+alter table employees add column if not exists ic_number text;
+
+
+-- ============================================================================
+-- WhatsApp 通知(官方 WhatsApp Cloud API)
+--   · employees.whatsapp_phone:收通知的 WhatsApp 号码,只留数字、国家码开头(60123456789),空 = 不发
+--   · whatsapp_reason_prompts:负责人在 WhatsApp 按了「Reject / Decline」后,等他打字回复原因。
+--     只由服务器(service role)读写,不开放给浏览器,所以不加任何 policy。
+-- ============================================================================
+alter table employees add column if not exists whatsapp_phone text;
+alter table employees drop constraint if exists employees_whatsapp_phone_check;
+alter table employees add constraint employees_whatsapp_phone_check
+  check (whatsapp_phone is null or whatsapp_phone ~ '^[0-9]{10,15}$');
+create unique index if not exists employees_whatsapp_phone_unique
+  on employees (whatsapp_phone) where whatsapp_phone is not null;
+
+create table if not exists whatsapp_reason_prompts (
+  wa_id                text primary key,
+  leave_application_id uuid not null references leave_applications(id) on delete cascade,
+  action               text not null check (action in ('reject', 'decline_cancellation')),
+  created_at           timestamptz not null default now()
+);
+alter table whatsapp_reason_prompts enable row level security;

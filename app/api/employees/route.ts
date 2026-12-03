@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { logAudit } from '@/lib/auditLog'
 import { checkPassword } from '@/lib/passwordPolicy'
+import { normalizeWhatsAppPhone } from '@/lib/whatsapp'
 
 const INTERNAL_EMAIL_DOMAIN = 'purewaternature.local'
 // 停用 = 把登录账号封禁约 100 年;启用 = 解除封禁
@@ -29,9 +30,20 @@ async function requireManager(request: NextRequest) {
   return { user, employeeId: me.id as string }
 }
 
+// IC / 护照号码:可以不填;填了就去掉前后空格,长度和字符做个基本检查(马来西亚 IC 是 000000-00-0000)
+function cleanIc(v: unknown): { value: string | null; error?: string } {
+  const t = v == null ? '' : String(v).trim()
+  if (!t) return { value: null }
+  if (t.length > 30 || !/^[0-9A-Za-z\- ]+$/.test(t)) return { value: null, error: 'IC number can only contain letters, digits and dashes (max 30 characters).' }
+  return { value: t }
+}
+
 function friendlyDbError(message: string): string {
   if (message.includes('employees_employee_no_unique')) {
     return 'This Staff ID number is already used by another employee.'
+  }
+  if (message.includes('employees_whatsapp_phone_unique')) {
+    return 'This WhatsApp number is already used by another employee.'
   }
   return message
 }
@@ -56,6 +68,15 @@ export async function POST(request: NextRequest) {
   const password = body.password == null ? '' : String(body.password)
   // 公假组别:华人 / 马来(决定哪些公假算他的假期);没填就当华人
   const holiday_group = body.holiday_group === 'malay' ? 'malay' : 'chinese'
+  const ic = cleanIc(body.ic_number)
+  if (ic.error) return NextResponse.json({ error: ic.error }, { status: 400 })
+  // 没填就不写这个栏位,这样还没跑 IC 的 SQL 补丁时,新增员工照常能用
+  const icFields = ic.value ? { ic_number: ic.value } : {}
+  // WhatsApp 号码同理:可以不填;填了就整理成 60123456789 格式
+  const waRaw = body.whatsapp_phone == null ? '' : String(body.whatsapp_phone).trim()
+  const wa = waRaw ? normalizeWhatsAppPhone(waRaw) : null
+  if (waRaw && !wa) return NextResponse.json({ error: 'Please enter a valid WhatsApp number, e.g. 012-345 6789.' }, { status: 400 })
+  if (wa) (icFields as Record<string, string>).whatsapp_phone = wa
 
   if (!full_name || !/^\d{4}-\d{2}-\d{2}$/.test(date_of_commencement)) {
     return NextResponse.json({ error: 'Full name and a valid commencement date are required' }, { status: 400 })
@@ -92,6 +113,7 @@ export async function POST(request: NextRequest) {
         employment_type: 'part_time',
         role: 'staff', // 兼职一律是 staff,不管前端传什么
         holiday_group,
+        ...icFields,
       })
       .select()
       .single()
@@ -135,6 +157,7 @@ export async function POST(request: NextRequest) {
       employment_type: 'full_time',
       role,
       holiday_group,
+      ...icFields,
       // 初始密码是负责人设的,员工第一次登录必须自己换一个(见 middleware.ts / /change-password)
       must_change_password: true,
     })
@@ -174,12 +197,23 @@ export async function PATCH(request: NextRequest) {
   // ── 模式一:改单一栏位(日期/结转天数/职级,从 /manage 的表格 onBlur 过来)──
   // 挪到服务器处理,是为了能记一笔「谁、把什么从多少改成多少」的审计日志。
   if (typeof body.field === 'string') {
-    const EDITABLE_FIELDS = ['date_of_commencement', 'annual_leave_carry_forward', 'annual_leave_entitlement_override', 'role', 'holiday_group']
+    const EDITABLE_FIELDS = ['date_of_commencement', 'annual_leave_carry_forward', 'annual_leave_entitlement_override', 'role', 'holiday_group', 'ic_number', 'whatsapp_phone']
     if (!EDITABLE_FIELDS.includes(body.field)) {
       return NextResponse.json({ error: 'That field cannot be edited this way.' }, { status: 400 })
     }
     if (body.field === 'holiday_group' && body.value !== 'chinese' && body.value !== 'malay') {
       return NextResponse.json({ error: 'Holiday group must be chinese or malay.' }, { status: 400 })
+    }
+    if (body.field === 'ic_number') {
+      const ic = cleanIc(body.value)
+      if (ic.error) return NextResponse.json({ error: ic.error }, { status: 400 })
+      body.value = ic.value as unknown as string
+    }
+    if (body.field === 'whatsapp_phone') {
+      const raw = body.value == null ? '' : String(body.value).trim()
+      const wa = raw ? normalizeWhatsAppPhone(raw) : null
+      if (raw && !wa) return NextResponse.json({ error: 'Please enter a valid WhatsApp number, e.g. 012-345 6789.' }, { status: 400 })
+      body.value = wa as unknown as string
     }
     const { data: before } = await supabaseAdmin
       .from('employees')
@@ -205,7 +239,8 @@ export async function PATCH(request: NextRequest) {
         actorId: manager.employeeId,
         action: 'employee.field_updated',
         targetEmployeeId: body.id,
-        details: { field: body.field, from: fromValue, to: body.value },
+        // IC、电话是个人资料:审计日志只记"改过",不记内容
+        details: body.field === 'ic_number' || body.field === 'whatsapp_phone' ? { field: body.field } : { field: body.field, from: fromValue, to: body.value },
       })
     }
     return NextResponse.json({ ok: true })

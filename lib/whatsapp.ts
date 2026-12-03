@@ -1,0 +1,155 @@
+import { supabaseAdmin } from './supabaseAdmin'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// WhatsApp 通知(官方 WhatsApp Cloud API,只给服务器端用)。
+//
+// 网站直接呼叫 Meta 的 API 发消息,不需要另外开着任何电脑。
+// 主动发出的通知(新申请、审批结果、每日提醒)必须用「已经过 Meta 审核的模板」,
+// 模板名称和内容见 README 的「WhatsApp 通知」一节。
+//
+// 和 Telegram 一样:通知是附加功能,这里的函数都不会 throw,
+// 失败只 console.error,不影响申请、审批本身。没设定环境变量时整个模块什么都不做。
+// ─────────────────────────────────────────────────────────────────────────────
+
+const TOKEN = process.env.WHATSAPP_TOKEN
+const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID
+const API_VERSION = process.env.WHATSAPP_API_VERSION || 'v23.0'
+const TEMPLATE_LANG = process.env.WHATSAPP_TEMPLATE_LANG || 'en'
+const SEND_TIMEOUT_MS = 6000
+
+export const whatsappEnabled = () => !!(TOKEN && PHONE_NUMBER_ID)
+
+/** 模板名称(要和在 WhatsApp Manager 里建的模板一模一样) */
+export const WA_TEMPLATES = {
+  newRequest: 'leave_new_request',
+  cancelRequest: 'leave_cancel_request',
+  update: 'leave_update',
+  reminder: 'leave_reminder',
+} as const
+export type WaTemplateName = (typeof WA_TEMPLATES)[keyof typeof WA_TEMPLATES]
+
+/** 给 notifyManagers 用:要发哪个模板、填什么、按钮按下后回传什么 */
+export type WaManagerNotice = {
+  template: WaTemplateName
+  params: string[]
+  /** 快速回复按钮的回传值,顺序要和模板里按钮的顺序一样,例如 ['a:<id>', 'r:<id>'] */
+  buttonPayloads?: string[]
+}
+
+/**
+ * 把号码整理成 WhatsApp 用的格式:只留数字,国家码开头,例如 60123456789。
+ * 马来西亚号码写成 012-345 6789 / 0123456789 也接受,会自动补 60。
+ * 不像手机号码就回 null。
+ */
+export function normalizeWhatsAppPhone(input: unknown): string | null {
+  let d = String(input ?? '').replace(/\D/g, '')
+  if (!d) return null
+  if (d.startsWith('0')) d = `60${d.slice(1)}` // 012… → 6012…
+  if (d.length < 10 || d.length > 15) return null
+  return d
+}
+
+/** Telegram 用的 HTML 文字 → WhatsApp 纯文字(<b>粗体</b> → *粗体*,其他标签去掉,还原 &amp; 等) */
+export function htmlToWhatsApp(html: string): string {
+  return html
+    .replace(/<\/?b>/g, '*')
+    .replace(/<\/?i>/g, '_')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
+/**
+ * 模板变量的限制:不能有换行、Tab、连续 4 个以上空格,也不能是空的。
+ * 这里统一整理,太长就截断。
+ */
+export function waParam(text: unknown, max = 500): string {
+  const s = String(text ?? '')
+    .replace(/[\r\n\t]+/g, ' · ')
+    .replace(/ {2,}/g, ' ')
+    .replace(/^[ ·]+|[ ·]+$/g, '')
+    .trim()
+  if (!s) return '-'
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s
+}
+
+/** 呼叫 Cloud API 发一条消息。成功回 true,失败回 false(不 throw)。 */
+async function waPost(payload: Record<string, unknown>): Promise<boolean> {
+  if (!whatsappEnabled()) return false
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS)
+  try {
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/${PHONE_NUMBER_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...payload }),
+      signal: controller.signal,
+    })
+    if (res.ok) return true
+    console.error('[whatsapp] send failed', res.status, await res.text().catch(() => ''))
+    return false
+  } catch (err) {
+    console.error('[whatsapp] send error', err)
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 发普通文字。只能在对方 24 小时内发过消息给公司号码时用(例如回复主管按的按钮)。 */
+export function waSendText(to: string, text: string): Promise<boolean> {
+  return waPost({ to, type: 'text', text: { preview_url: false, body: text.slice(0, 4000) } })
+}
+
+/** 发已审核的模板消息(可以主动发) */
+export function waSendTemplate(to: string, name: WaTemplateName, params: string[], buttonPayloads: string[] = []): Promise<boolean> {
+  const components: Record<string, unknown>[] = []
+  if (params.length > 0) {
+    components.push({ type: 'body', parameters: params.map((p) => ({ type: 'text', text: waParam(p) })) })
+  }
+  buttonPayloads.forEach((payload, i) => {
+    components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload }] })
+  })
+  return waPost({ to, type: 'template', template: { name, language: { code: TEMPLATE_LANG }, components } })
+}
+
+/** 通知某一位员工(用 leave_update 模板)。没填号码、已停用就跳过。 */
+export async function waNotifyEmployee(employeeId: string, html: string): Promise<void> {
+  if (!whatsappEnabled()) return
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('employees')
+      .select('full_name, whatsapp_phone, is_active')
+      .eq('id', employeeId)
+      .maybeSingle()
+    if (error || !data || data.is_active === false || !data.whatsapp_phone) return
+    await waSendTemplate(data.whatsapp_phone, WA_TEMPLATES.update, [data.full_name, htmlToWhatsApp(html).replace(/\*/g, '')])
+  } catch (err) {
+    console.error('[whatsapp] waNotifyEmployee error', err)
+  }
+}
+
+/** 通知所有启用中、有填 WhatsApp 号码的负责人(excludeEmployeeId:不通知某人自己)。回传成功发了几条。 */
+export async function waNotifyManagers(notice: WaManagerNotice, excludeEmployeeId?: string): Promise<number> {
+  if (!whatsappEnabled()) return 0
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('employees')
+      .select('id, whatsapp_phone')
+      .eq('role', 'manager')
+      .eq('is_active', true)
+      .not('whatsapp_phone', 'is', null)
+    if (error) return 0
+    const targets = (data || []).filter((m) => m.id !== excludeEmployeeId && m.whatsapp_phone)
+    const results = await Promise.allSettled(
+      targets.map((m) => waSendTemplate(m.whatsapp_phone as string, notice.template, notice.params, notice.buttonPayloads))
+    )
+    return results.filter((r) => r.status === 'fulfilled' && r.value === true).length
+  } catch (err) {
+    console.error('[whatsapp] waNotifyManagers error', err)
+    return 0
+  }
+}

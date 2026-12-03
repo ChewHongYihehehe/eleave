@@ -23,7 +23,7 @@ export async function applyDecisions(params: {
   action: DecisionAction
   ids: string[]
   reason: string
-  via: 'web' | 'telegram'
+  via: 'web' | 'telegram' | 'whatsapp'
 }): Promise<{ updated: number; skipped: string[] }> {
   const { managerId, managerName, action, ids, reason, via } = params
 
