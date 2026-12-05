@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabaseAdmin'
 
-// ─────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────────
 // WhatsApp 通知(官方 WhatsApp Cloud API,只给服务器端用)。
 //
 // 网站直接呼叫 Meta 的 API 发消息,不需要另外开着任何电脑。
@@ -9,7 +9,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 //
 // 和 Telegram 一样:通知是附加功能,这里的函数都不会 throw,
 // 失败只 console.error,不影响申请、审批本身。没设定环境变量时整个模块什么都不做。
-// ─────────────────────────────────────────────────────────────────────────────
+// ────────────────────────────────────────────────────────────────────────────────
 
 const TOKEN = process.env.WHATSAPP_TOKEN
 const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID
@@ -88,7 +88,11 @@ async function waPost(payload: Record<string, unknown>): Promise<boolean> {
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...payload }),
       signal: controller.signal,
     })
-    if (res.ok) return true
+    if (res.ok) {
+      const tpl = (payload as any)?.template?.name ?? (payload as any)?.type
+      console.log('[whatsapp] sent', tpl, 'to …' + String((payload as any)?.to ?? '').slice(-4), await res.text().catch(() => ''))
+      return true
+    }
     console.error('[whatsapp] send failed', res.status, await res.text().catch(() => ''))
     return false
   } catch (err) {
@@ -134,7 +138,10 @@ export async function waNotifyEmployee(employeeId: string, html: string): Promis
 
 /** 通知所有启用中、有填 WhatsApp 号码的负责人(excludeEmployeeId:不通知某人自己)。回传成功发了几条。 */
 export async function waNotifyManagers(notice: WaManagerNotice, excludeEmployeeId?: string): Promise<number> {
-  if (!whatsappEnabled()) return 0
+  if (!whatsappEnabled()) {
+    console.warn('[whatsapp] not configured (WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID missing)')
+    return 0
+  }
   try {
     const { data, error } = await supabaseAdmin
       .from('employees')
@@ -142,8 +149,12 @@ export async function waNotifyManagers(notice: WaManagerNotice, excludeEmployeeI
       .eq('role', 'manager')
       .eq('is_active', true)
       .not('whatsapp_phone', 'is', null)
-    if (error) return 0
+    if (error) {
+      console.error('[whatsapp] load managers failed', error.message)
+      return 0
+    }
     const targets = (data || []).filter((m) => m.id !== excludeEmployeeId && m.whatsapp_phone)
+    console.log('[whatsapp] notify managers:', targets.length, 'with WhatsApp number')
     const results = await Promise.allSettled(
       targets.map((m) => waSendTemplate(m.whatsapp_phone as string, notice.template, notice.params, notice.buttonPayloads))
     )

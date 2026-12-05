@@ -68,6 +68,12 @@ export async function POST(request: NextRequest) {
   for (const entry of body?.entry ?? []) {
     for (const change of entry?.changes ?? []) {
       if (change?.field !== 'messages') continue
+      for (const st of change?.value?.statuses ?? []) {
+        // 消息发送状态(sent / delivered / read / failed);失败时 Meta 会附上原因
+        const line = `[whatsapp] status ${st?.status} …${String(st?.recipient_id ?? '').slice(-4)}`
+        if (st?.status === 'failed') console.error(line, JSON.stringify(st?.errors ?? []))
+        else console.log(line)
+      }
       for (const msg of change?.value?.messages ?? []) {
         try {
           await handleMessage(msg)
