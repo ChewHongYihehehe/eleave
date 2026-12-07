@@ -134,6 +134,43 @@ export function waSendList(to: string, body: string, buttonText: string, rows: {
   })
 }
 
+/** 发最多 3 个按钮的消息。对方按了之后,webhook 收到 interactive.button_reply.id */
+export function waSendButtons(to: string, body: string, buttons: { id: string; title: string }[], footer?: string): Promise<boolean> {
+  return waPost({
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'button',
+      body: { text: body.slice(0, 1024) },
+      ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
+      action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
+    },
+  })
+}
+
+/** 发 WhatsApp Flow(表格)。flowName 是在 WhatsApp Manager 建好、已发布的 Flow 名称。 */
+export function waSendFlow(to: string, p: { flowName: string; body: string; cta: string; screen: string; data: Record<string, unknown>; token: string }): Promise<boolean> {
+  return waPost({
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'flow',
+      body: { text: p.body.slice(0, 1024) },
+      action: {
+        name: 'flow',
+        parameters: {
+          flow_message_version: '3',
+          flow_name: p.flowName,
+          flow_token: p.token,
+          flow_cta: p.cta.slice(0, 30),
+          flow_action: 'navigate',
+          flow_action_payload: { screen: p.screen, data: p.data },
+        },
+      },
+    },
+  })
+}
+
 /** 发已审核的模板消息(可以主动发) */
 export function waSendTemplate(to: string, name: WaTemplateName, params: string[], buttonPayloads: string[] = []): Promise<boolean> {
   const components: Record<string, unknown>[] = []

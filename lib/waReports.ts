@@ -57,7 +57,7 @@ export type ReportInputs = {
   workWeek: WorkWeek
 }
 
-export async function loadReportInputs(year: number): Promise<ReportInputs> {
+export async function loadReportInputs(year: number, opts: { includeManagers?: boolean } = {}): Promise<ReportInputs> {
   const [empRes, appRes, holRes, hoursRes, wwRes] = await Promise.all([
     supabaseAdmin
       .from('employees')
@@ -76,7 +76,7 @@ export async function loadReportInputs(year: number): Promise<ReportInputs> {
   if (empRes.error || appRes.error || holRes.error || hoursRes.error) throw new Error('could not load report data')
   // 和网站报表页一样:不列负责人
   const employees = ((empRes.data || []) as ReportEmployee[]).filter(
-    (e) => e && e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI'
+    (e) => e && (opts.includeManagers || (e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI'))
   )
   return {
     year,

@@ -6,6 +6,12 @@ import { applyDecisions, type DecisionAction } from '@/lib/leaveDecision'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
 import { waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
 import { findEmployees, loadReportInputs, parseMonthArg, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
+import {
+  findEmployeeByPhone, sendMenu, sendApplyForm, handleApplySubmit, sendMyBalance, sendMyRecords, sendCancelChoices,
+  askCancelConfirm, doCancel, sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
+  parseApplyText, askLeaveType, askDuration, askConfirm, submitFromChat, decodeReason,
+  APPLY_START_RE, APPLY_TYPE_RE, APPLY_DUR_RE, APPLY_OK_RE,
+} from '@/lib/waSelfService'
 
 // WhatsApp Cloud API 的 Webhook(在 Meta 后台 Callback URL 填 https://<网站>/api/whatsapp/webhook)。
 //
@@ -15,7 +21,9 @@ import { findEmployees, loadReportInputs, parseMonthArg, personDetailText, curre
 // 处理的事:
 //   · 负责人按「Approve / Confirm cancel」→ 直接完成
 //   · 负责人按「Reject / Decline」→ 请他打字回复原因,收到后完成(和网页一样,拒绝一定要有原因)
-//   · 其他人发任何消息 → 回一句说明 + 网站链接(这里不做打字请假,请假一律在网站)
+//   · 员工:请假(WhatsApp 表格)、查余额、看记录、取消 —— 见 lib/waSelfService.ts
+//   · 负责人:待审批、今天/本周谁请假、余额图片、月报 Excel
+//   · 看不懂的消息 → 回选单
 //
 // 安全:每个 POST 都要验证 X-Hub-Signature-256(用 App Secret 签名),对不上就拒绝,
 // 否则任何人都能伪造"负责人按了批准"。
@@ -90,31 +98,64 @@ export async function POST(request: NextRequest) {
 // ─── 处理一条消息 ────────────────────────────────────────────────────────────
 type Manager = { id: string; name: string }
 
-async function findEmployeeByPhone(phone: string) {
-  const { data } = await supabaseAdmin
-    .from('employees')
-    .select('id, full_name, role, is_active')
-    .eq('whatsapp_phone', phone)
-    .maybeSingle()
-  if (!data || data.is_active === false) return null
-  return data as { id: string; full_name: string; role: string; is_active: boolean }
+const WORDS = {
+  apply: /^(请假|申请|申请请假|cuti|mohon|mohon cuti|apply|leave)$/i,
+  applyWithDate: /^(请假|cuti|mohon cuti|mohon|apply|leave)\s+(.+)$/i,
+  myBalance: /^(我的余额|baki saya|my balance|mybal)$/i,
+  records: /^(记录|我的记录|rekod|records?|history|sejarah)$/i,
+  cancel: /^(取消|撤回|batal|cancel)$/i,
+  pending: /^(待审批|待批|pending|menunggu|approve|lulus)$/i,
+  today: /^(今天|hari ini|today)$/i,
+  week: /^(本周|这星期|这周|minggu ini|this week|week)$/i,
+  allBalance: /^(全员余额|baki semua|all balance)$/i,
 }
 
 async function handleMessage(msg: any) {
   const from: string = String(msg?.from ?? '').replace(/\D/g, '')
   if (!from) return
 
+  const emp: WaEmployee | null = await findEmployeeByPhone(from)
+  if (!emp) return sendMenu(from, null)
+  const manager: Manager | null = emp.role === 'manager' ? { id: emp.id, name: emp.full_name } : null
+
+  // 表格(Flow)送出
+  if (msg?.type === 'interactive' && msg?.interactive?.type === 'nfm_reply') {
+    return handleApplySubmit(from, emp, String(msg?.interactive?.nfm_reply?.response_json ?? ''))
+  }
+
   // 按钮:模板的快速回复是 type 'button';互动消息的按钮是 interactive.button_reply
   const payload: string | undefined =
     msg?.type === 'button' ? msg?.button?.payload : msg?.type === 'interactive' ? msg?.interactive?.button_reply?.id : undefined
-
-  const emp = await findEmployeeByPhone(from)
-  const manager: Manager | null = emp && emp.role === 'manager' ? { id: emp.id, name: emp.full_name } : null
 
   if (payload) {
     const m = PAYLOAD_RE.exec(payload)
     if (m && manager) return handleButton(from, manager, BUTTON_ACTIONS[m[1]], m[2])
     if (m) return waSendText(from, 'Only managers can approve or reject leave.')
+    const c = EMP_CONFIRM_RE.exec(payload)
+    if (c) return doCancel(from, emp, c[1] as 'wd' | 'rq' | 'wc', c[2])
+    if (payload === 'ec:no') return waSendText(from, 'OK, nothing was changed. / Tiada perubahan.')
+    let ap = APPLY_START_RE.exec(payload)
+    if (ap) return askLeaveType(from, ap[1], ap[2], '')
+    ap = APPLY_DUR_RE.exec(payload)
+    if (ap) return askConfirm(from, emp, ap[1], ap[2], ap[3], ap[4], decodeReason(ap[5]))
+    ap = APPLY_OK_RE.exec(payload)
+    if (ap) return submitFromChat(from, emp, ap[1], ap[2], ap[3], ap[4], decodeReason(ap[5]))
+    if (payload === 'm:apply') return sendApplyForm(from, emp)
+    if (payload === 'm:bal') return sendMyBalance(from, emp)
+    if (payload === 'm:rec') return sendMyRecords(from, emp)
+    if (payload === 'm:cancel') return sendCancelChoices(from, emp)
+    if (payload === 'm:pending' && manager) return sendPending(from, emp)
+    if (payload === 'm:today' && manager) return sendWhoIsOff(from, 'today')
+  }
+
+  // 选单(list)
+  const listId: string | undefined = msg?.type === 'interactive' ? msg?.interactive?.list_reply?.id : undefined
+  if (listId) {
+    const at = APPLY_TYPE_RE.exec(listId)
+    if (at) return askDuration(from, emp, at[1], at[2], at[3], decodeReason(at[4]))
+    const l = EMP_LIST_RE.exec(listId)
+    if (l) return askCancelConfirm(from, emp, l[1] as 'wd' | 'rq' | 'wc', l[2])
+    if (manager && listId.startsWith('bal:')) return sendPersonDetail(from, listId.slice(4))
   }
 
   const text: string = msg?.type === 'text' ? String(msg?.text?.body ?? '').trim() : ''
@@ -122,37 +163,33 @@ async function handleMessage(msg: any) {
   // 负责人之前按了「Reject / Decline」,这条文字就是原因
   if (manager && text && (await handleReasonReply(from, manager, text))) return
 
-  // 负责人点了选单里的某个员工(余额 → 选名字)
-  const listId: string | undefined = msg?.type === 'interactive' ? msg?.interactive?.list_reply?.id : undefined
-  if (manager && listId?.startsWith('bal:')) return sendPersonDetail(from, listId.slice(4))
-
-  // 负责人的查询指令:余额 / baki / balance、月报 / laporan / report
-  if (manager && text && (await handleReportCommand(from, text))) return
-
-  await sendHelp(from, !!manager, !!emp)
-}
-
-async function sendHelp(to: string, isManager: boolean, known: boolean) {
-  const url = appUrl()
-  const lines = ['🤖 E-Leave']
-  if (!known) {
-    lines.push('This number is not registered in E-Leave. Please ask HR to add your WhatsApp number.')
-  } else {
-    lines.push('This number only sends leave notifications. It cannot read your messages.')
-    if (url) lines.push('', `Apply for leave / Mohon cuti / 申请请假:\n${url}/dashboard/apply`)
-    if (isManager && url) lines.push('', `Pending approvals / 待批申请:\n${url}/approve`)
-    if (isManager) {
-      lines.push(
-        '',
-        '📊 *Reports / Laporan / 报表* — send:',
-        '• *余额* / *baki* → annual leave balance of all staff',
-        '• *余额 Ali* / *baki Ali* → one staff member in detail',
-        '• *月报* / *laporan* → this month\'s Excel report',
-        '• *月报 11* / *laporan 11* → November\'s Excel report'
-      )
+  if (text) {
+    const t = text.replace(/\s+/g, ' ').trim()
+    if (WORDS.apply.test(t)) return sendApplyForm(from, emp)
+    const aw = WORDS.applyWithDate.exec(t)
+    if (aw) {
+      const parsed = parseApplyText(aw[2])
+      if (parsed) return askLeaveType(from, parsed.start, parsed.end, parsed.reason)
+      await waSendText(from, "⚠️ I couldn't read the date. Example: *cuti 22/12* or *cuti 22/12-24/12*.\nTarikh tidak difahami. Contoh: *cuti 22/12*.")
+      return
+    }
+    if (WORDS.records.test(t)) return sendMyRecords(from, emp)
+    if (WORDS.cancel.test(t)) return sendCancelChoices(from, emp)
+    if (WORDS.myBalance.test(t)) return sendMyBalance(from, emp)
+    if (manager) {
+      if (WORDS.pending.test(t)) return sendPending(from, emp)
+      if (WORDS.today.test(t)) return sendWhoIsOff(from, 'today')
+      if (WORDS.week.test(t)) return sendWhoIsOff(from, 'week')
+      if (WORDS.allBalance.test(t) && (await handleReportCommand(from, '余额'))) return
+      // 余额 / 余额 Ali / 月报 / 月报 11
+      if (await handleReportCommand(from, t)) return
+    } else if (BALANCE_RE.test(t)) {
+      // 员工发「余额」只看得到自己的
+      return sendMyBalance(from, emp)
     }
   }
-  await waSendText(to, lines.join('\n'))
+
+  await sendMenu(from, emp)
 }
 
 // ─── 报表指令(只给负责人) ─────────────────────────────────────────────────────
