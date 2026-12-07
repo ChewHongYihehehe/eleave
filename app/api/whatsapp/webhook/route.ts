@@ -4,7 +4,8 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { fmtDays, fmtRange } from '@/lib/telegram'
 import { applyDecisions, type DecisionAction } from '@/lib/leaveDecision'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
-import { waSendText } from '@/lib/whatsapp'
+import { waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
+import { findEmployees, loadReportInputs, parseMonthArg, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
 
 // WhatsApp Cloud API 的 Webhook(在 Meta 后台 Callback URL 填 https://<网站>/api/whatsapp/webhook)。
 //
@@ -121,6 +122,13 @@ async function handleMessage(msg: any) {
   // 负责人之前按了「Reject / Decline」,这条文字就是原因
   if (manager && text && (await handleReasonReply(from, manager, text))) return
 
+  // 负责人点了选单里的某个员工(余额 → 选名字)
+  const listId: string | undefined = msg?.type === 'interactive' ? msg?.interactive?.list_reply?.id : undefined
+  if (manager && listId?.startsWith('bal:')) return sendPersonDetail(from, listId.slice(4))
+
+  // 负责人的查询指令:余额 / baki / balance、月报 / laporan / report
+  if (manager && text && (await handleReportCommand(from, text))) return
+
   await sendHelp(from, !!manager, !!emp)
 }
 
@@ -133,8 +141,80 @@ async function sendHelp(to: string, isManager: boolean, known: boolean) {
     lines.push('This number only sends leave notifications. It cannot read your messages.')
     if (url) lines.push('', `Apply for leave / Mohon cuti / 申请请假:\n${url}/dashboard/apply`)
     if (isManager && url) lines.push('', `Pending approvals / 待批申请:\n${url}/approve`)
+    if (isManager) {
+      lines.push(
+        '',
+        '📊 *Reports / Laporan / 报表* — send:',
+        '• *余额* / *baki* → annual leave balance of all staff',
+        '• *余额 Ali* / *baki Ali* → one staff member in detail',
+        '• *月报* / *laporan* → this month\'s Excel report',
+        '• *月报 11* / *laporan 11* → November\'s Excel report'
+      )
+    }
   }
   await waSendText(to, lines.join('\n'))
+}
+
+// ─── 报表指令(只给负责人) ─────────────────────────────────────────────────────
+const BALANCE_RE = /^(余额|餘額|baki|balance|bal)(?:\s+(.+))?$/i
+const MONTH_RE = /^(月报|月報|报表|laporan|report)(?:\s+(.+))?$/i
+
+async function handleReportCommand(from: string, text: string): Promise<boolean> {
+  const t = text.trim().replace(/\s+/g, ' ')
+  let m = BALANCE_RE.exec(t)
+  if (m) {
+    const who = (m[2] || '').trim()
+    if (!who) {
+      const { year } = currentYearMonth()
+      const link = `${appUrl()}/reports`
+      const ok = await waSendImage(
+        from,
+        signedReportUrl('balance', { year: String(year) }),
+        `📊 Annual leave balance ${year}\nFull report / Laporan penuh: ${link}\n\nOne person: send "余额 name" / "baki nama"`
+      )
+      if (!ok) await waSendText(from, '⚠️ Could not create the report right now. Please try again or use the website.')
+      return true
+    }
+    const inputs = await loadReportInputs(currentYearMonth().year)
+    const found = findEmployees(inputs, who)
+    if (found.length === 0) {
+      await waSendText(from, `No staff found for "${who}". Try part of the name, e.g. "余额 Ali", or the staff no., e.g. "余额 #12".`)
+    } else if (found.length === 1) {
+      await waSendText(from, personDetailText(inputs, found[0].id) ?? 'Not found.')
+    } else {
+      await waSendList(
+        from,
+        `${found.length} staff match "${who}". Pick one:${found.length > 10 ? ' (first 10 shown — type more of the name to narrow it down)' : ''}`,
+        'Choose staff',
+        found.slice(0, 10).map((e) => ({ id: `bal:${e.id}`, title: e.full_name, description: e.employee_no ? `#${e.employee_no}` : undefined }))
+      )
+    }
+    return true
+  }
+
+  m = MONTH_RE.exec(t)
+  if (m) {
+    const ym = parseMonthArg(m[2] || '')
+    if (!ym) {
+      await waSendText(from, 'Please write the month as a number, e.g. "月报 11" or "laporan 2026-11".')
+      return true
+    }
+    const mm = String(ym.month).padStart(2, '0')
+    const ok = await waSendDocument(
+      from,
+      signedReportUrl('month', { year: String(ym.year), month: String(ym.month) }),
+      `Leave-Report-${ym.year}-${mm}.xlsx`,
+      `📄 Leave report ${ym.year}-${mm}\nSheets: Summary · Annual leave by month · Details`
+    )
+    if (!ok) await waSendText(from, '⚠️ Could not create the report right now. Please try again or use the website.')
+    return true
+  }
+  return false
+}
+
+async function sendPersonDetail(to: string, empId: string) {
+  const inputs = await loadReportInputs(currentYearMonth().year)
+  await waSendText(to, personDetailText(inputs, empId) ?? 'Staff not found.')
 }
 
 function summary(app: { leave_type: string; start_date: string; end_date: string; total_days: number; is_half_day: boolean; half_day_period: string | null }) {

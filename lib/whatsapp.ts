@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabaseAdmin'
 
-// ──────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 // WhatsApp 通知(官方 WhatsApp Cloud API,只给服务器端用)。
 //
 // 网站直接呼叫 Meta 的 API 发消息,不需要另外开着任何电脑。
@@ -9,7 +9,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 //
 // 和 Telegram 一样:通知是附加功能,这里的函数都不会 throw,
 // 失败只 console.error,不影响申请、审批本身。没设定环境变量时整个模块什么都不做。
-// ───────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 
 const TOKEN = process.env.WHATSAPP_TOKEN
 const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID
@@ -106,6 +106,32 @@ async function waPost(payload: Record<string, unknown>): Promise<boolean> {
 /** 发普通文字。只能在对方 24 小时内发过消息给公司号码时用(例如回复主管按的按钮)。 */
 export function waSendText(to: string, text: string): Promise<boolean> {
   return waPost({ to, type: 'text', text: { preview_url: false, body: text.slice(0, 4000) } })
+}
+
+/** 发图片(用公开链接,WhatsApp 会去抓)。只能在 24 小时对话窗口内用。 */
+export function waSendImage(to: string, link: string, caption?: string): Promise<boolean> {
+  return waPost({ to, type: 'image', image: { link, ...(caption ? { caption: caption.slice(0, 1000) } : {}) } })
+}
+
+/** 发文件(例如 Excel)。只能在 24 小时对话窗口内用。 */
+export function waSendDocument(to: string, link: string, filename: string, caption?: string): Promise<boolean> {
+  return waPost({ to, type: 'document', document: { link, filename, ...(caption ? { caption: caption.slice(0, 1000) } : {}) } })
+}
+
+/** 发选单(最多 10 个选项)。对方点了之后,webhook 会收到 interactive.list_reply.id */
+export function waSendList(to: string, body: string, buttonText: string, rows: { id: string; title: string; description?: string }[]): Promise<boolean> {
+  return waPost({
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'list',
+      body: { text: body.slice(0, 1024) },
+      action: {
+        button: buttonText.slice(0, 20),
+        sections: [{ title: 'Staff', rows: rows.slice(0, 10).map((r) => ({ id: r.id.slice(0, 200), title: r.title.slice(0, 24), ...(r.description ? { description: r.description.slice(0, 72) } : {}) })) }],
+      },
+    },
+  })
 }
 
 /** 发已审核的模板消息(可以主动发) */
