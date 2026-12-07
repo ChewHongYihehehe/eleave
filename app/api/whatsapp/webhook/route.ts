@@ -11,6 +11,9 @@ import {
   askCancelConfirm, doCancel, sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
   parseApplyText, askLeaveType, askDuration, askConfirm, submitFromChat, decodeReason,
   APPLY_START_RE, APPLY_TYPE_RE, APPLY_DUR_RE, APPLY_OK_RE,
+  APPLY_REASON_NO_RE, APPLY_REASON_YES_RE, APPLY_STARTDATE_RE, APPLY_ENDDATE_RE, APPLY_OTHEREND_RE,
+  askEndDate, askTypedDate, askReasonStep, startReasonTyping, handleSessionText, clearSession,
+  sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE,
 } from '@/lib/waSelfService'
 
 // WhatsApp Cloud API 的 Webhook(在 Meta 后台 Callback URL 填 https://<网站>/api/whatsapp/webhook)。
@@ -108,6 +111,7 @@ const WORDS = {
   today: /^(今天|hari ini|today)$/i,
   week: /^(本周|这星期|这周|minggu ini|this week|week)$/i,
   allBalance: /^(全员余额|baki semua|all balance)$/i,
+  menu: /^(hi|hello|hai|helo|hey|menu|start|salam|assalamualaikum|你好|菜单|选单)$/i,
 }
 
 async function handleMessage(msg: any) {
@@ -123,39 +127,71 @@ async function handleMessage(msg: any) {
     return handleApplySubmit(from, emp, String(msg?.interactive?.nfm_reply?.response_json ?? ''))
   }
 
-  // 按钮:模板的快速回复是 type 'button';互动消息的按钮是 interactive.button_reply
-  const payload: string | undefined =
-    msg?.type === 'button' ? msg?.button?.payload : msg?.type === 'interactive' ? msg?.interactive?.button_reply?.id : undefined
+  // 按钮(模板快速回复 type 'button';互动按钮 button_reply)和选单(list_reply)一起处理
+  const choice: string | undefined =
+    msg?.type === 'button'
+      ? msg?.button?.payload
+      : msg?.type === 'interactive'
+        ? msg?.interactive?.button_reply?.id ?? msg?.interactive?.list_reply?.id
+        : undefined
 
-  if (payload) {
-    const m = PAYLOAD_RE.exec(payload)
+  if (choice) {
+    const m = PAYLOAD_RE.exec(choice)
     if (m && manager) return handleButton(from, manager, BUTTON_ACTIONS[m[1]], m[2])
     if (m) return waSendText(from, 'Only managers can approve or reject leave.')
-    const c = EMP_CONFIRM_RE.exec(payload)
-    if (c) return doCancel(from, emp, c[1] as 'wd' | 'rq' | 'wc', c[2])
-    if (payload === 'ec:no') return waSendText(from, 'OK, nothing was changed. / Tiada perubahan.')
-    let ap = APPLY_START_RE.exec(payload)
-    if (ap) return askLeaveType(from, ap[1], ap[2], '')
-    ap = APPLY_DUR_RE.exec(payload)
-    if (ap) return askConfirm(from, emp, ap[1], ap[2], ap[3], ap[4], decodeReason(ap[5]))
-    ap = APPLY_OK_RE.exec(payload)
-    if (ap) return submitFromChat(from, emp, ap[1], ap[2], ap[3], ap[4], decodeReason(ap[5]))
-    if (payload === 'm:apply') return sendApplyForm(from, emp)
-    if (payload === 'm:bal') return sendMyBalance(from, emp)
-    if (payload === 'm:rec') return sendMyRecords(from, emp)
-    if (payload === 'm:cancel') return sendCancelChoices(from, emp)
-    if (payload === 'm:pending' && manager) return sendPending(from, emp)
-    if (payload === 'm:today' && manager) return sendWhoIsOff(from, 'today')
-  }
 
-  // 选单(list)
-  const listId: string | undefined = msg?.type === 'interactive' ? msg?.interactive?.list_reply?.id : undefined
-  if (listId) {
-    const at = APPLY_TYPE_RE.exec(listId)
-    if (at) return askDuration(from, emp, at[1], at[2], at[3], decodeReason(at[4]))
-    const l = EMP_LIST_RE.exec(listId)
+    // 员工:取消
+    const c = EMP_CONFIRM_RE.exec(choice)
+    if (c) return doCancel(from, emp, c[1] as 'wd' | 'rq' | 'wc', c[2])
+    if (choice === 'ec:no') {
+      await clearSession(from)
+      return waSendText(from, 'OK, nothing was changed. / Tiada perubahan.')
+    }
+    const l = EMP_LIST_RE.exec(choice)
     if (l) return askCancelConfirm(from, emp, l[1] as 'wd' | 'rq' | 'wc', l[2])
-    if (manager && listId.startsWith('bal:')) return sendPersonDetail(from, listId.slice(4))
+
+    // 员工:请假的每一步
+    let ap = APPLY_STARTDATE_RE.exec(choice)
+    if (ap) return askEndDate(from, ap[1])
+    ap = APPLY_ENDDATE_RE.exec(choice)
+    if (ap) return askLeaveType(from, ap[1], ap[2], '')
+    ap = APPLY_OTHEREND_RE.exec(choice)
+    if (ap) return askTypedDate(from, ap[1])
+    if (choice === 'ap:other') return askTypedDate(from)
+    ap = APPLY_START_RE.exec(choice)
+    if (ap) return askLeaveType(from, ap[1], ap[2], '')
+    ap = APPLY_TYPE_RE.exec(choice)
+    if (ap) return askDuration(from, emp, ap[1], ap[2], ap[3], decodeReason(ap[4]))
+    ap = APPLY_DUR_RE.exec(choice)
+    if (ap) {
+      const r = decodeReason(ap[5])
+      return r ? askConfirm(from, emp, ap[1], ap[2], ap[3], ap[4], r) : askReasonStep(from, ap[1], ap[2], ap[3], ap[4])
+    }
+    ap = APPLY_REASON_NO_RE.exec(choice)
+    if (ap) return askConfirm(from, emp, ap[1], ap[2], ap[3], ap[4], '')
+    ap = APPLY_REASON_YES_RE.exec(choice)
+    if (ap) return startReasonTyping(from, ap[1], ap[2], ap[3], ap[4])
+    ap = APPLY_OK_RE.exec(choice)
+    if (ap) return submitFromChat(from, emp, ap[1], ap[2], ap[3], ap[4], decodeReason(ap[5]))
+
+    // 主选单
+    if (choice === 'm:apply') return sendApplyForm(from, emp)
+    if (choice === 'm:bal') return sendMyBalance(from, emp)
+    if (choice === 'm:rec') return sendMyRecords(from, emp)
+    if (choice === 'm:cancel') return sendCancelChoices(from, emp)
+    if (manager) {
+      if (choice === 'm:pending') return sendPending(from, emp)
+      if (choice === 'm:today') return sendWhoIsOff(from, 'today')
+      if (choice === 'm:week') return sendWhoIsOff(from, 'week')
+      if (choice === 'm:allbal') { await handleReportCommand(from, '余额'); return }
+      if (choice === 'm:staff') return sendStaffPicker(from, 0)
+      if (choice === 'm:report') return sendReportChoice(from)
+      const sp = STAFF_PAGE_RE.exec(choice)
+      if (sp) return sendStaffPicker(from, Number(sp[1]))
+      if (choice.startsWith('bal:')) return sendPersonDetail(from, choice.slice(4))
+      const rp = REPORT_RE.exec(choice)
+      if (rp) { await handleReportCommand(from, `月报 ${rp[1]}-${rp[2]}`); return }
+    }
   }
 
   const text: string = msg?.type === 'text' ? String(msg?.text?.body ?? '').trim() : ''
@@ -165,6 +201,12 @@ async function handleMessage(msg: any) {
 
   if (text) {
     const t = text.replace(/\s+/g, ' ').trim()
+    if (WORDS.menu.test(t)) {
+      await clearSession(from)
+      return sendMenu(from, emp)
+    }
+    // 正在「打原因」或「打日期」
+    if (await handleSessionText(from, emp, t)) return
     if (WORDS.apply.test(t)) return sendApplyForm(from, emp)
     const aw = WORDS.applyWithDate.exec(t)
     if (aw) {

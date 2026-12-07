@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabaseAdmin'
 import { appLink, fmtDays, fmtRange, notifyManagers, esc } from './telegram'
-import { LEAVE_TYPE_LABELS } from './leaveRules'
+import { LEAVE_TYPE_LABELS, normalizeWorkWeek } from './leaveRules'
 import { malaysiaToday, toLocalDateStr } from './dateUtils'
 import { submitLeave, LEAVE_TYPES, ACTOR_COLUMNS, type ActorEmployee } from './leaveSubmit'
 import { WA_TEMPLATES, waSendButtons, waSendFlow, waSendList, waSendText } from './whatsapp'
@@ -58,7 +58,8 @@ function statusLabel(a: AppRow): string {
   )[a.status] ?? a.status
 }
 
-// ─── 选单 / 说明 ──────────────────────────────────────────────────────────────
+// ─── 主选单 ────────────────────────────────────────────────────────────────────
+// 员工发任何看不懂的消息,都回这个选单,之后全程用点的。
 
 export async function sendMenu(to: string, emp: WaEmployee | null) {
   if (!emp) {
@@ -66,31 +67,28 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
     return
   }
   const isManager = emp.role === 'manager'
-  const lines = [
-    `🤖 *E-Leave* — Hi ${emp.full_name}`,
-    '',
-    'Send / Hantar:',
-    '• *cuti* / *请假* → apply for leave',
-    isManager ? '• *baki saya* / *我的余额* → my balance' : '• *baki* / *余额* → my balance',
-    '• *rekod* / *记录* → my applications',
-    '• *batal* / *取消* → withdraw or cancel leave',
+  const rows = [
+    { id: 'm:apply', title: '📝 Apply leave', description: 'Mohon cuti · 请假' },
+    { id: 'm:bal', title: '📊 My balance', description: 'Baki cuti saya · 我的余额' },
+    { id: 'm:rec', title: '📋 My applications', description: 'Rekod saya · 我的记录' },
+    { id: 'm:cancel', title: '❌ Cancel leave', description: 'Batal cuti · 取消请假' },
   ]
   if (isManager) {
-    lines.push(
-      '',
-      '👔 *Manager*',
-      '• *pending* / *待审批* → requests waiting for you',
-      '• *hari ini* / *今天* → who is on leave today',
-      '• *minggu ini* / *本周* → who is on leave this week',
-      '• *baki* / *余额* → balance of all staff (image)',
-      '• *baki Ali* / *余额 Ali* → one staff member',
-      '• *laporan* / *月报* → monthly Excel (*laporan 11* = November)'
+    rows.push(
+      { id: 'm:pending', title: '⏳ Waiting for me', description: 'Menunggu kelulusan · 待审批' },
+      { id: 'm:today', title: '📅 On leave today', description: 'Bercuti hari ini · 今天谁请假' },
+      { id: 'm:week', title: '🗓️ On leave this week', description: 'Minggu ini · 本周谁请假' },
+      { id: 'm:allbal', title: '👥 All staff balance', description: 'Baki semua (gambar) · 全员余额' },
+      { id: 'm:staff', title: '🔎 One staff member', description: 'Seorang pekerja · 查某个员工' },
+      { id: 'm:report', title: '📄 Monthly report', description: 'Laporan Excel · 月报' }
     )
   }
-  const buttons = isManager
-    ? [{ id: 'm:pending', title: 'Pending' }, { id: 'm:today', title: 'Today / Hari ini' }, { id: 'm:apply', title: 'Apply / Mohon' }]
-    : [{ id: 'm:apply', title: 'Apply / Mohon cuti' }, { id: 'm:bal', title: 'Balance / Baki' }, { id: 'm:rec', title: 'Records / Rekod' }]
-  await waSendButtons(to, lines.join('\n'), buttons)
+  await waSendList(
+    to,
+    `🤖 *E-Leave*\nHi ${emp.full_name} 👋\n\nTap *Menu* and choose. / Tekan *Menu* dan pilih. / 点「Menu」选择。`,
+    'Menu',
+    rows
+  )
 }
 
 // ─── 请假(WhatsApp Flow 表格) ───────────────────────────────────────────────
@@ -113,25 +111,15 @@ export async function sendApplyForm(to: string, emp: WaEmployee) {
   const balance = annualLeftText(inputs, emp.id)
 
   if (!FLOW_ENABLED) {
-    const t = today()
-    const tm = new Date(malaysiaToday())
-    tm.setDate(tm.getDate() + 1)
-    const tom = toLocalDateStr(tm)
-    await waSendButtons(
+    await clearSession(to)
+    const days = await upcomingWorkDays(today(), 9)
+    await waSendList(
       to,
+      ['📝 *Apply for leave / Mohon cuti*', balance ? `\n${balance}` : '', '\n*Step 1:* first day of leave? / Hari pertama cuti?'].filter(Boolean).join('\n'),
+      'Choose date',
       [
-        '📝 *Apply for leave / Mohon cuti*',
-        balance ? `\n${balance}` : '',
-        '\nWhich date? Tap a button, or type the date(s):',
-        'Tarikh bila? Tekan butang, atau taip tarikh:',
-        '',
-        '• *cuti 22/12* → one day / satu hari',
-        '• *cuti 22/12-24/12* → several days / beberapa hari',
-        '• *cuti 22/12 demam* → with a reason / dengan sebab',
-      ].filter(Boolean).join('\n'),
-      [
-        { id: `ap:${t}:${t}:`, title: 'Today / Hari ini' },
-        { id: `ap:${tom}:${tom}:`, title: 'Tomorrow / Esok' },
+        ...days.map((d, i) => ({ id: `as:${d.iso}`, title: d.label, description: i === 0 && d.iso === today() ? 'Today / Hari ini' : d.note })),
+        { id: 'ap:other', title: '✏️ Other date', description: 'Tarikh lain (taip) · 其他日期' },
       ]
     )
     return
@@ -215,6 +203,115 @@ export function parseApplyText(rest: string): { start: string; end: string; reas
   return { start, end, reason }
 }
 
+// ─── 日期选单 ──────────────────────────────────────────────────────────────────
+
+const DOW_S = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MON_S = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** 从 from 开始(含),接下来 n 个上班日;公假也列出来但标注 */
+async function upcomingWorkDays(from: string, n: number): Promise<{ iso: string; label: string; note?: string }[]> {
+  const [{ data: wwRow }, { data: hol }] = await Promise.all([
+    supabaseAdmin.from('app_settings').select('value').eq('key', 'work_week').maybeSingle(),
+    supabaseAdmin.from('public_holidays').select('holiday_date, name').eq('is_enabled', true).gte('holiday_date', from),
+  ])
+  const ww = normalizeWorkWeek(wwRow?.value)
+  const holidays = new Map((hol || []).map((h: { holiday_date: string; name?: string }) => [h.holiday_date, h.name || 'Public holiday']))
+  const out: { iso: string; label: string; note?: string }[] = []
+  const d = new Date(`${from}T00:00:00`)
+  for (let guard = 0; out.length < n && guard < 60; guard++) {
+    if ((ww[d.getDay()] ?? 0) > 0) {
+      const iso = toLocalDateStr(d)
+      const half = ww[d.getDay()] === 0.5 ? 'Half working day' : undefined
+      out.push({ iso, label: `${DOW_S[d.getDay()]} ${d.getDate()} ${MON_S[d.getMonth()]}`, note: holidays.has(iso) ? `🎉 ${String(holidays.get(iso)).slice(0, 60)}` : half })
+    }
+    d.setDate(d.getDate() + 1)
+  }
+  return out
+}
+
+/** 第 2 步:最后一天(从开始日起 8 个上班日 + 其他) */
+export async function askEndDate(to: string, start: string) {
+  await clearSession(to)
+  if (start < today()) {
+    await waSendText(to, '❌ You cannot apply for a date in the past. / Tidak boleh mohon untuk tarikh lepas.')
+    return
+  }
+  const days = await upcomingWorkDays(start, 9)
+  await waSendList(
+    to,
+    `📅 From / Dari: *${fmtRange(start, start)}*\n\n*Step 2:* last day of leave? / Hari terakhir cuti?`,
+    'Choose date',
+    [
+      ...days.map((d, i) => ({ id: `ae:${start}:${d.iso}`, title: d.label, description: i === 0 ? 'Only 1 day / 1 hari sahaja' : `${i + 1} working days / hari bekerja` })),
+      { id: `ao:${start}`, title: '✏️ Other date', description: 'Tarikh lain (taip) · 其他日期' },
+    ]
+  )
+}
+
+// ─── 对话进度(whatsapp_sessions) ─────────────────────────────────────────────
+
+const SESSION_MINUTES = 30
+type SessionKind = 'apply_reason' | 'apply_date'
+
+async function setSession(wa: string, kind: SessionKind, data: Record<string, unknown>) {
+  await supabaseAdmin.from('whatsapp_sessions').upsert({ wa_id: wa, kind, data, created_at: new Date().toISOString() })
+}
+export async function clearSession(wa: string) {
+  await supabaseAdmin.from('whatsapp_sessions').delete().eq('wa_id', wa)
+}
+
+/** 「其他日期」→ 请对方打字 */
+export async function askTypedDate(to: string, start?: string) {
+  await setSession(to, 'apply_date', start ? { start } : {})
+  await waSendText(
+    to,
+    start
+      ? `📅 From ${fmtRange(start, start)}.\nType the *last day*, e.g. *31/12*\nTaip hari terakhir, cth. *31/12*`
+      : 'Type the date(s) / Taip tarikh:\n• *22/12* → one day / satu hari\n• *22/12-24/12* → several days / beberapa hari'
+  )
+}
+
+/** 如果这个人正在「打原因」或「打日期」,处理这条文字。有处理就回 true。 */
+export async function handleSessionText(to: string, emp: WaEmployee, text: string): Promise<boolean> {
+  const { data: sess } = await supabaseAdmin.from('whatsapp_sessions').select('kind, data, created_at').eq('wa_id', to).maybeSingle()
+  if (!sess) return false
+  await clearSession(to)
+  if (Date.now() - new Date(sess.created_at).getTime() > SESSION_MINUTES * 60_000) return false
+  const d = (sess.data || {}) as Record<string, string>
+
+  if (sess.kind === 'apply_reason') {
+    let reason = text.trim().slice(0, 60)
+    while (Buffer.byteLength(reason, 'utf8') > 90) reason = reason.slice(0, -1)
+    await askConfirm(to, emp, d.start, d.end, d.type, d.dur, reason)
+    return true
+  }
+  if (sess.kind === 'apply_date') {
+    const parsed = d.start ? parseApplyText(`${d.start}-${text.trim()}`) ?? parseApplyText(text) : parseApplyText(text)
+    if (!parsed) {
+      await setSession(to, 'apply_date', d)
+      await waSendText(to, "⚠️ I couldn't read the date. Example: *22/12* or *22/12-24/12*.\nTarikh tidak difahami. Cth: *22/12*.")
+      return true
+    }
+    await askLeaveType(to, parsed.start, parsed.end, parsed.reason)
+    return true
+  }
+  return false
+}
+
+/** 选完类型(和半天)后:要不要写原因? */
+export async function askReasonStep(to: string, start: string, end: string, type: string, dur: string) {
+  const half = dur === 'am' || dur === 'pm' ? ` (${dur.toUpperCase()})` : ''
+  await waSendButtons(to, `${typeName(type)} · ${fmtRange(start, end)}${half}\n\nAdd a reason? / Tambah sebab?`, [
+    { id: `apr:${start}:${end}:${type}:${dur}:`, title: 'No / Tidak' },
+    { id: `apw:${start}:${end}:${type}:${dur}`, title: 'Yes, write / Tulis' },
+  ])
+}
+
+export async function startReasonTyping(to: string, start: string, end: string, type: string, dur: string) {
+  await setSession(to, 'apply_reason', { start, end, type, dur })
+  await waSendText(to, '✏️ Type your reason and send. / Taip sebab dan hantar.')
+}
+
 const TYPE_ROWS = [
   { id: 'annual', title: 'Annual / Tahunan' },
   { id: 'medical', title: 'MC / Cuti Sakit' },
@@ -239,7 +336,7 @@ export async function askLeaveType(to: string, start: string, end: string, reaso
 
 /** 第 3 步:一天的话问全天 / 半天;好几天就直接确认 */
 export async function askDuration(to: string, emp: WaEmployee, start: string, end: string, type: string, reason: string) {
-  if (start !== end) return askConfirm(to, emp, start, end, type, 'full', reason)
+  if (start !== end) return reason ? askConfirm(to, emp, start, end, type, 'full', reason) : askReasonStep(to, start, end, type, 'full')
   const r = enc(reason)
   await waSendButtons(to, `${typeName(type)} · ${fmtRange(start, end)}\n\nFull day or half day? / Hari penuh atau separuh?`, [
     { id: `apd:${start}:${end}:${type}:full:${r}`, title: 'Full day / Penuh' },
@@ -264,6 +361,11 @@ export async function askConfirm(to: string, emp: WaEmployee, start: string, end
 export const APPLY_START_RE = /^ap:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(.*)$/
 export const APPLY_TYPE_RE = /^apt:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(annual|medical|unpaid|maternity|paternity):(.*)$/
 export const APPLY_DUR_RE = /^apd:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(annual|medical|unpaid|maternity|paternity):(full|am|pm):(.*)$/
+export const APPLY_REASON_NO_RE = /^apr:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(annual|medical|unpaid|maternity|paternity):(full|am|pm):$/
+export const APPLY_REASON_YES_RE = /^apw:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(annual|medical|unpaid|maternity|paternity):(full|am|pm)$/
+export const APPLY_STARTDATE_RE = /^as:(\d{4}-\d{2}-\d{2})$/
+export const APPLY_ENDDATE_RE = /^ae:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/
+export const APPLY_OTHEREND_RE = /^ao:(\d{4}-\d{2}-\d{2})$/
 export const APPLY_OK_RE = /^apok:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):(annual|medical|unpaid|maternity|paternity):(full|am|pm):(.*)$/
 export { dec as decodeReason }
 
@@ -578,4 +680,41 @@ export async function sendWhoIsOff(to: string, range: 'today' | 'week') {
   }
   lines.push('⏳ = pending / menunggu')
   await waSendText(to, lines.join('\n').trim())
+}
+
+// ─── 负责人:选员工(分页)、选月报月份 ────────────────────────────────────────
+
+export const STAFF_PAGE_RE = /^staff:p:(\d+)$/
+const PAGE_SIZE = 9
+
+export async function sendStaffPicker(to: string, page = 0) {
+  const { data } = await supabaseAdmin
+    .from('employees')
+    .select('id, full_name, employee_no, employment_type')
+    .eq('is_active', true)
+    .eq('employment_type', 'full_time')
+    .order('full_name', { ascending: true })
+  const all = (data || []) as { id: string; full_name: string; employee_no: number | null }[]
+  const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE))
+  const p = Math.min(Math.max(page, 0), pages - 1)
+  const slice = all.slice(p * PAGE_SIZE, p * PAGE_SIZE + PAGE_SIZE)
+  const rows = slice.map((e) => ({ id: `bal:${e.id}`, title: e.full_name.slice(0, 24), description: e.employee_no ? `#${e.employee_no}` : undefined }))
+  if (p + 1 < pages) rows.push({ id: `staff:p:${p + 1}`, title: 'Next ▶ / Seterusnya', description: `Page ${p + 2} of ${pages}` })
+  else if (p > 0) rows.push({ id: 'staff:p:0', title: '◀ Back to start', description: 'Kembali ke awal' })
+  await waSendList(to, `🔎 Choose a staff member / Pilih pekerja (page ${p + 1}/${pages})`, 'Choose staff', rows)
+}
+
+export const REPORT_RE = /^rep:(\d{4})-(\d{2})$/
+
+export async function sendReportChoice(to: string) {
+  const now = malaysiaToday()
+  const y = now.getFullYear()
+  const m = now.getMonth() + 1
+  const prevY = m === 1 ? y - 1 : y
+  const prevM = m === 1 ? 12 : m - 1
+  const pad = (n: number) => String(n).padStart(2, '0')
+  await waSendButtons(to, '📄 Which month? / Bulan mana?\n\n(For another month, type e.g. *laporan 3*)', [
+    { id: `rep:${y}-${pad(m)}`, title: `This month ${MON_S[m - 1]}` },
+    { id: `rep:${prevY}-${pad(prevM)}`, title: `Last month ${MON_S[prevM - 1]}` },
+  ])
 }

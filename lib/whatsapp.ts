@@ -128,7 +128,7 @@ export function waSendList(to: string, body: string, buttonText: string, rows: {
       body: { text: body.slice(0, 1024) },
       action: {
         button: buttonText.slice(0, 20),
-        sections: [{ title: 'Staff', rows: rows.slice(0, 10).map((r) => ({ id: r.id.slice(0, 200), title: r.title.slice(0, 24), ...(r.description ? { description: r.description.slice(0, 72) } : {}) })) }],
+        sections: [{ title: 'Options', rows: rows.slice(0, 10).map((r) => ({ id: r.id.slice(0, 200), title: r.title.slice(0, 24), ...(r.description ? { description: r.description.slice(0, 72) } : {}) })) }],
       },
     },
   })
