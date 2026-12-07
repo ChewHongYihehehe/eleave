@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabaseAdmin'
 
-// ─────────────────────────────────────────────────────────────────────────────────
+// ──────────────────────────────────────────────────────────────────────────────
 // WhatsApp 通知(官方 WhatsApp Cloud API,只给服务器端用)。
 //
 // 网站直接呼叫 Meta 的 API 发消息,不需要另外开着任何电脑。
@@ -9,7 +9,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 //
 // 和 Telegram 一样:通知是附加功能,这里的函数都不会 throw,
 // 失败只 console.error,不影响申请、审批本身。没设定环境变量时整个模块什么都不做。
-// ────────────────────────────────────────────────────────────────────────────────
+// ───────────────────────────────────────────────────────────────────────────────
 
 const TOKEN = process.env.WHATSAPP_TOKEN
 const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID
@@ -21,10 +21,10 @@ export const whatsappEnabled = () => !!(TOKEN && PHONE_NUMBER_ID)
 
 /** 模板名称(要和在 WhatsApp Manager 里建的模板一模一样) */
 export const WA_TEMPLATES = {
-  newRequest: 'leave_new_request',
-  cancelRequest: 'leave_cancel_request',
-  update: 'leave_update',
-  reminder: 'leave_reminder',
+  newRequest: 'leave_new_request_v2',
+  cancelRequest: 'leave_cancel_request_v2',
+  update: 'leave_update_v2',
+  reminder: 'leave_reminder_v2',
 } as const
 export type WaTemplateName = (typeof WA_TEMPLATES)[keyof typeof WA_TEMPLATES]
 
@@ -120,7 +120,7 @@ export function waSendTemplate(to: string, name: WaTemplateName, params: string[
   return waPost({ to, type: 'template', template: { name, language: { code: TEMPLATE_LANG }, components } })
 }
 
-/** 通知某一位员工(用 leave_update 模板)。没填号码、已停用就跳过。 */
+/** 通知某一位员工(用 leave_update_v2 模板)。没填号码、已停用就跳过。 */
 export async function waNotifyEmployee(employeeId: string, html: string): Promise<void> {
   if (!whatsappEnabled()) return
   try {
