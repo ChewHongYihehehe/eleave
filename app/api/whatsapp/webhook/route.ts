@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { fmtDays, fmtRange } from '@/lib/telegram'
 import { applyDecisions, type DecisionAction } from '@/lib/leaveDecision'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
-import { waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
+import { waSendButtons, waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
 import { findEmployees, loadReportInputs, parseMonthArg, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
 import {
   findEmployeeByPhone, sendMenu, sendApplyForm, handleApplySubmit, sendMyBalance, sendMyRecords, sendCancelChoices,
@@ -43,7 +43,6 @@ const BUTTON_ACTIONS: Record<string, DecisionAction> = {
 const PAYLOAD_RE = /^(a|r|cc|cd):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 const REASON_PROMPT_MINUTES = 30
 
-const appUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '')
 
 // ─── GET:网址验证 ────────────────────────────────────────────────────────────
 export async function GET(request: NextRequest) {
@@ -247,13 +246,24 @@ async function handleReportCommand(from: string, text: string): Promise<boolean>
     const who = (m[2] || '').trim()
     if (!who) {
       const { year } = currentYearMonth()
-      const link = `${appUrl()}/reports`
+      // 不放网站链接(网站要登录);要看更详细的,用下面两个按钮,全部留在 WhatsApp 里
       const ok = await waSendImage(
         from,
         signedReportUrl('balance', { year: String(year) }),
-        `📊 Annual leave balance ${year}\nFull report / Laporan penuh: ${link}\n\nOne person: send "余额 name" / "baki nama"`
+        `📊 Baki cuti tahunan ${year} · Annual leave balance · 年假余额`
       )
-      if (!ok) await waSendText(from, '⚠️ Could not create the report right now. Please try again or use the website.')
+      if (!ok) {
+        await waSendText(from, '⚠️ Laporan tidak dapat dibuat sekarang. Sila cuba lagi. / Could not create the report, please try again.')
+        return true
+      }
+      await waSendButtons(
+        from,
+        'Mahu lihat lebih lanjut? / More details?',
+        [
+          { id: 'm:staff', title: '👤 Butiran seorang' },
+          { id: 'm:report', title: '📄 Laporan Excel' },
+        ]
+      )
       return true
     }
     const inputs = await loadReportInputs(currentYearMonth().year)
