@@ -80,8 +80,8 @@ export function TabPage({ tab, badge, children }: { tab: TabKey; badge?: number;
 }
 
 export function SubPage({
-  title, backHref, footer, right, children,
-}: { title: string; backHref?: string; footer?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode }) {
+  title, backHref, footer, right, children, hideBack,
+}: { title: string; backHref?: string; footer?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; hideBack?: boolean }) {
   const router = useRouter()
   const { lang, t } = useLang()
   return (
@@ -89,13 +89,15 @@ export function SubPage({
       <div className="mx-auto max-w-md">
         <header className="sticky top-0 z-20 border-b border-gray-200 bg-white" style={{ paddingTop: safeTop }}>
           <div className="grid h-12 grid-cols-[4rem_1fr_4rem] items-center">
-            <button
-              onClick={() => (backHref ? router.push(backHref) : router.back())}
-              aria-label={t('back')}
-              className="flex h-12 w-12 items-center justify-center text-gray-800"
-            >
-              <Icon d={EI.chevronL} size={24} />
-            </button>
+            {hideBack ? <span /> : (
+              <button
+                onClick={() => (backHref ? router.push(backHref) : router.back())}
+                aria-label={t('back')}
+                className="flex h-12 w-12 items-center justify-center text-gray-800"
+              >
+                <Icon d={EI.chevronL} size={24} />
+              </button>
+            )}
             <h1 className="truncate text-center text-[17px] font-semibold text-gray-900">{title}</h1>
             <div className="flex justify-end pr-4">{right}</div>
           </div>

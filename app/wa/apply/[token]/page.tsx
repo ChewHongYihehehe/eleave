@@ -1,250 +1,321 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useLang, leaveTypeName, LANG_OPTIONS, type Lang } from '@/lib/lang'
+import { calculateLeaveDays, calculateWorkingDays, LEAVE_TYPE_LABELS, DEFAULT_WORK_WEEK, type WorkWeek } from '@/lib/leaveRules'
+import { validateMcFile } from '@/lib/mcAttachments'
+import { Card, EI, Icon, SubPage } from '@/components/employee/EmployeeShell'
+import DatePickerSheet from '@/components/DatePickerSheet'
 
-// WhatsApp 请假表格(员工从 WhatsApp 的专属链接打开,不用登录)。
-// 故意只有这一页:没有选单、没有连去网站其他地方的链接,送出后只能回 WhatsApp。
+// WhatsApp 请假表格:和网站的「申请请假」(/dashboard/apply)是同一个画面、同样的组件。
+// 不同的只有:
+//   · 不用登录 —— 从 WhatsApp 发来的专属链接(token)就是身份
+//   · 没有返回键 / 没有其他页面的链接,提交后只能回 WhatsApp
+//   · 预设马来文,右上角可切换 BM / EN / 中文(都是我们自己写好的,不靠浏览器翻译)
 
-type Info = { name: string; today: string; annualLeft: string | null; mcLeft: string | null; companyWa: string }
+type Info = {
+  name: string
+  today: string
+  companyWa: string
+  holidayDates: string[]
+  workWeek: WorkWeek
+  balances: { type: string; total: number; remaining: number }[]
+}
 
-const TYPES = [
-  { id: 'annual', en: 'Annual', ms: 'Tahunan', zh: '年假' },
-  { id: 'medical', en: 'MC', ms: 'Cuti Sakit', zh: '病假' },
-  { id: 'unpaid', en: 'Unpaid', ms: 'Tanpa Gaji', zh: '无薪假' },
-  { id: 'maternity', en: 'Maternity', ms: 'Bersalin', zh: '产假' },
-  { id: 'paternity', en: 'Paternity', ms: 'Paterniti', zh: '陪产假' },
-]
-const DURATIONS = [
-  { id: 'full', en: 'Full day', ms: 'Penuh', zh: '全天' },
-  { id: 'am', en: 'Half · AM', ms: 'Pagi', zh: '上午' },
-  { id: 'pm', en: 'Half · PM', ms: 'Petang', zh: '下午' },
-]
+const fmtNum = (n: number) => String(Number(n.toFixed(1)))
 
-function niceDate(iso: string) {
-  if (!iso) return ''
-  const d = new Date(`${iso}T00:00:00`)
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const TXT = {
+  invalid: {
+    ms: 'Pautan ini tidak sah. Sila hantar sebarang mesej ke WhatsApp syarikat untuk mendapatkan pautan baharu.',
+    en: 'This link is not valid. Send any message to the company WhatsApp to get a new one.',
+    zh: '这个链接无效。请在公司 WhatsApp 发任何消息,重新获取链接。',
+  },
+  expired: {
+    ms: 'Pautan ini telah tamat tempoh (30 minit). Sila hantar sebarang mesej ke WhatsApp syarikat untuk mendapatkan pautan baharu.',
+    en: 'This link has expired (30 minutes). Send any message to the company WhatsApp to get a new one.',
+    zh: '这个链接已过期(30 分钟)。请在公司 WhatsApp 发任何消息,重新获取链接。',
+  },
+  used: {
+    ms: 'Pautan ini sudah digunakan. Untuk memohon lagi, hantar sebarang mesej ke WhatsApp syarikat.',
+    en: 'This link has already been used. To apply again, send any message to the company WhatsApp.',
+    zh: '这个链接已经用过了。要再申请,请在公司 WhatsApp 发任何消息。',
+  },
+  inactive: {
+    ms: 'Akaun anda tidak boleh memohon cuti di sini. Sila hubungi HR.',
+    en: 'Your account cannot apply for leave here. Please contact HR.',
+    zh: '你的账号不能在这里申请请假,请联系 HR。',
+  },
+  network: {
+    ms: 'Tidak dapat dimuatkan. Sila semak internet anda dan cuba lagi.',
+    en: 'Could not load. Please check your internet and try again.',
+    zh: '加载失败,请检查网络后重试。',
+  },
+  backToWa: { ms: 'Kembali ke WhatsApp', en: 'Back to WhatsApp', zh: '回到 WhatsApp' },
+  doneTitle: { ms: 'Permohonan dihantar', en: 'Request submitted', zh: '申请已提交' },
+  doneBody: {
+    ms: 'Menunggu kelulusan pengurus. Anda akan dimaklumkan melalui WhatsApp.',
+    en: 'Waiting for your manager. You will get a WhatsApp when it is decided.',
+    zh: '等待负责人审批,结果会通过 WhatsApp 通知你。',
+  },
+  failed: { ms: 'Gagal menghantar. Sila cuba lagi.', en: 'Failed to submit. Please try again.', zh: '提交失败,请重试。' },
+} as const
+type TxtKey = keyof typeof TXT
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex min-h-[52px] items-center justify-between gap-4 border-t border-gray-100 px-4 first:border-t-0">
+      <span className="shrink-0 text-[15px] text-gray-900">{label}</span>
+      <span className="flex min-w-0 items-center gap-1 text-[15px] text-gray-600">{children}</span>
+    </label>
+  )
 }
 
 export default function WaApplyPage({ params }: { params: { token: string } }) {
+  const { lang, setLang, t } = useLang()
+  const x = (k: TxtKey) => TXT[k][lang]
+
   const [info, setInfo] = useState<Info | null>(null)
-  const [fatal, setFatal] = useState<{ msg: string; wa: string } | null>(null)
-  const [type, setType] = useState('')
+  const [fatal, setFatal] = useState<{ key: TxtKey; wa: string } | null>(null)
+  const [type, setType] = useState('annual')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
-  const [duration, setDuration] = useState('full')
+  const [half, setHalf] = useState(false)
+  const [period, setPeriod] = useState<'am' | 'pm'>('am')
   const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [mc, setMc] = useState<File | null>(null)
   const [error, setError] = useState('')
-  const [done, setDone] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null)
+  const [done, setDone] = useState<{ summary: string; wa: string } | null>(null)
+
+  // 预设马来文:这个浏览器之前没选过语言,才设成 BM(选过的话尊重他的选择)
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem('eleave-lang')) setLang('ms')
+    } catch {
+      setLang('ms')
+    }
+  }, [setLang])
 
   useEffect(() => {
     fetch(`/api/wa-apply/${encodeURIComponent(params.token)}`, { cache: 'no-store' })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}))
-        if (!r.ok) setFatal({ msg: j.error || 'This link is not valid.', wa: j.companyWa || '' })
-        else setInfo(j)
+        if (!r.ok) {
+          const reason = j.reason === 'expired' || j.reason === 'used' || j.reason === 'inactive' ? j.reason : 'invalid'
+          setFatal({ key: reason, wa: j.companyWa || '' })
+        } else setInfo(j)
       })
-      .catch(() => setFatal({ msg: 'Could not load. Please check your internet and try again.', wa: '' }))
+      .catch(() => setFatal({ key: 'network', wa: '' }))
   }, [params.token])
 
-  const halfDay = duration === 'am' || duration === 'pm'
-  const lastDay = halfDay ? start : end || start
-  const canSubmit = !!type && !!start && (!end || end >= start) && !busy
+  const today = info?.today ?? ''
+  const holidayDates = info?.holidayDates ?? []
+  const workWeek = info?.workWeek ?? DEFAULT_WORK_WEEK
+  const realEnd = half ? start : end
+  const days = useMemo(() => {
+    if (!start || !realEnd || realEnd < start) return null
+    return type === 'annual'
+      ? calculateWorkingDays(start, realEnd, half, holidayDates, workWeek)
+      : calculateLeaveDays(start, realEnd, half)
+  }, [type, start, realEnd, half, holidayDates, workWeek])
 
-  const summary = useMemo(() => {
-    if (!start) return ''
-    if (halfDay) return `${niceDate(start)} (${duration.toUpperCase()})`
-    return lastDay && lastDay !== start ? `${niceDate(start)} → ${niceDate(lastDay)}` : niceDate(start)
-  }, [start, lastDay, halfDay, duration])
+  const langSwitch = (
+    <div className="flex overflow-hidden rounded-lg border border-gray-200 text-xs">
+      {LANG_OPTIONS.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          onClick={() => setLang(o.key as Lang)}
+          className={`px-2.5 py-1 ${lang === o.key ? 'bg-brand font-semibold text-white' : 'bg-white text-gray-500'}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+
+  // 链接无效 / 过期 / 已用 / 提交成功 —— 都只剩「回到 WhatsApp」
+  if (fatal || done) {
+    const wa = done?.wa || fatal?.wa || ''
+    return (
+      <SubPage title={t('applyLeave')} hideBack>
+        <div className="mx-4 mt-3 flex justify-end">{langSwitch}</div>
+        <div className="mx-4 mt-3 rounded-2xl bg-white p-6 text-center shadow-sm">
+          <div className="text-4xl">{done ? '✅' : '⚠️'}</div>
+          {done ? (
+            <>
+              <p className="mt-3 text-lg font-semibold text-gray-900">{x('doneTitle')}</p>
+              <p className="mt-2 text-[15px] text-gray-700">{done.summary}</p>
+              <p className="mt-3 text-sm text-gray-500">{x('doneBody')}</p>
+            </>
+          ) : (
+            <p className="mt-3 text-[15px] text-gray-700">{x(fatal!.key)}</p>
+          )}
+          {wa && (
+            <a href={`https://wa.me/${wa}`} className="mt-6 block w-full rounded-xl bg-brand py-3 text-base font-semibold text-white">
+              {x('backToWa')}
+            </a>
+          )}
+        </div>
+      </SubPage>
+    )
+  }
+
+  if (!info) {
+    return (
+      <SubPage title={t('applyLeave')} hideBack>
+        <p className="mt-10 text-center text-sm text-gray-400">{t('loading')}</p>
+      </SubPage>
+    )
+  }
+
+  const bal = info.balances.find((b) => b.type === type)
+  const after = bal && days != null ? bal.remaining - days : null
 
   async function submit() {
     setError('')
+    if (!start || !realEnd) return setError(t('chooseDates'))
+    if (realEnd < start) return setError(t('endBeforeStart'))
     setBusy(true)
+    const fd = new FormData()
+    fd.set('lang', lang)
+    fd.set('leave_type', type)
+    fd.set('start_date', start)
+    fd.set('end_date', realEnd)
+    fd.set('is_half_day', String(half))
+    fd.set('half_day_period', period)
+    fd.set('reason', reason)
+    if (type === 'medical' && mc) fd.set('mc', mc)
     try {
-      const r = await fetch(`/api/wa-apply/${encodeURIComponent(params.token)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leave_type: type, start_date: start, end_date: halfDay ? start : lastDay, duration, reason }),
-      })
+      const r = await fetch(`/api/wa-apply/${encodeURIComponent(params.token)}`, { method: 'POST', body: fd })
       const j = await r.json().catch(() => ({}))
-      if (r.ok) setDone(j.summary || 'Submitted')
-      else if (r.status === 410) setFatal({ msg: j.error, wa: info?.companyWa || '' })
-      else setError(j.error || 'Could not submit. Please try again.')
+      if (r.status === 410) return setFatal({ key: j.reason === 'expired' || j.reason === 'used' || j.reason === 'inactive' ? j.reason : 'invalid', wa: info!.companyWa })
+      if (!r.ok) return setError(j.error || x('failed'))
+      setDone({ summary: j.summary, wa: j.companyWa || info!.companyWa })
     } catch {
-      setError('Could not submit. Please check your internet and try again.')
+      setError(x('failed'))
     } finally {
       setBusy(false)
     }
   }
 
-  const waLink = (n?: string) => (n ? `https://wa.me/${n}` : '')
-
-  // ─── 画面 ───────────────────────────────────────────────────────────────
-  const shell = (children: React.ReactNode) => (
-    <div className="min-h-screen bg-slate-100">
-      <div className="mx-auto max-w-md px-4 pb-10 pt-6">
-        <div className="mb-4 flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-lg text-white">📝</div>
-          <div>
-            <div className="text-base font-semibold text-slate-900">Apply for leave · Mohon cuti</div>
-            <div className="text-xs text-slate-500">Pure Water House · E-Leave</div>
-          </div>
-        </div>
-        {children}
-      </div>
-    </div>
+  const footer = (
+    <button onClick={submit} disabled={busy} className="w-full rounded-xl bg-brand py-3 text-base font-semibold text-white disabled:opacity-50">
+      {busy ? t('submitting') : t('submit')}
+    </button>
   )
 
-  if (fatal) {
-    return shell(
-      <div className="rounded-2xl bg-white p-5 text-center shadow-sm">
-        <div className="mb-2 text-3xl">⚠️</div>
-        <p className="text-[15px] text-slate-700">{fatal.msg}</p>
-        {fatal.wa && (
-          <a href={waLink(fatal.wa)} className="mt-5 block rounded-xl bg-green-600 py-3 text-base font-semibold text-white">
-            Back to WhatsApp
-          </a>
+  return (
+    <SubPage title={t('applyLeave')} hideBack footer={footer}>
+      <div className="mx-4 mt-3 flex items-center justify-between gap-3">
+        <p className="truncate text-sm text-gray-500">{info.name}</p>
+        {langSwitch}
+      </div>
+      <div className="h-2" />
+      <Card>
+        <Row label={t('leaveType')}>
+          <select value={type} onChange={(e) => { setType(e.target.value); setMc(null) }} className="max-w-[12rem] appearance-none truncate bg-transparent text-right">
+            {Object.keys(LEAVE_TYPE_LABELS).map((k) => <option key={k} value={k}>{leaveTypeName(k, lang)}</option>)}
+          </select>
+          <Icon d={EI.chevronR} size={16} className="shrink-0 text-gray-300" />
+        </Row>
+        <Row label={t('startDate')}>
+          <button type="button" onClick={() => setPickerTarget('start')} className="flex items-center gap-1.5 text-right font-medium text-gray-900 active:opacity-60">
+            <span>{start || t('pickPlaceholder')}</span>
+            <Icon d={EI.chevronR} size={16} className="shrink-0 text-gray-300" />
+          </button>
+        </Row>
+        {!half && (
+          <Row label={t('endDate')}>
+            <button type="button" onClick={() => setPickerTarget('end')} className="flex items-center gap-1.5 text-right font-medium text-gray-900 active:opacity-60">
+              <span>{end || t('pickPlaceholder')}</span>
+              <Icon d={EI.chevronR} size={16} className="shrink-0 text-gray-300" />
+            </button>
+          </Row>
         )}
-      </div>
-    )
-  }
-
-  if (!info) return shell(<div className="rounded-2xl bg-white p-6 text-center text-slate-500 shadow-sm">Loading… / Memuatkan…</div>)
-
-  if (done) {
-    return shell(
-      <div className="rounded-2xl bg-white p-6 text-center shadow-sm">
-        <div className="mb-2 text-4xl">✅</div>
-        <div className="text-lg font-semibold text-slate-900">Submitted · Dihantar · 已提交</div>
-        <p className="mt-2 text-[15px] text-slate-700">{done}</p>
-        <p className="mt-3 text-sm text-slate-500">
-          Your manager will decide soon. You will get a WhatsApp message.
-          <br />
-          Anda akan dimaklumkan melalui WhatsApp.
-        </p>
-        <a href={waLink(info.companyWa)} className="mt-5 block rounded-xl bg-green-600 py-3 text-base font-semibold text-white">
-          Back to WhatsApp
-        </a>
-      </div>
-    )
-  }
-
-  const label = 'mb-2 block text-sm font-semibold text-slate-700'
-  const chip = (on: boolean) =>
-    `rounded-xl border px-3 py-3 text-left transition ${on ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-600' : 'border-slate-200 bg-white'}`
-
-  return shell(
-    <div className="space-y-4">
-      <div className="rounded-2xl bg-white p-4 shadow-sm">
-        <div className="text-[15px] text-slate-800">
-          Hi <b>{info.name}</b> 👋
-        </div>
-        {(info.annualLeft !== null || info.mcLeft !== null) && (
-          <div className="mt-3 grid grid-cols-2 gap-2 text-center">
-            <div className="rounded-xl bg-slate-50 p-2">
-              <div className="text-xl font-bold text-slate-900">{info.annualLeft ?? '-'}</div>
-              <div className="text-xs text-slate-500">Annual left · Baki tahunan</div>
-            </div>
-            <div className="rounded-xl bg-slate-50 p-2">
-              <div className="text-xl font-bold text-slate-900">{info.mcLeft ?? '-'}</div>
-              <div className="text-xs text-slate-500">MC left · Baki MC</div>
-            </div>
+        <Row label={t('halfDay')}>
+          <button
+            type="button" role="switch" aria-checked={half} onClick={() => setHalf(!half)}
+            className={`relative h-7 w-12 rounded-full transition-colors ${half ? 'bg-brand' : 'bg-gray-300'}`}
+          >
+            <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${half ? 'left-[22px]' : 'left-0.5'}`} />
+          </button>
+        </Row>
+        {half && (
+          <div className="flex gap-2 border-t border-gray-100 px-4 py-3">
+            {(['am', 'pm'] as const).map((p) => (
+              <button key={p} type="button" onClick={() => setPeriod(p)} className={`flex-1 rounded-lg py-2 text-sm ${period === p ? 'bg-brand-soft font-medium text-brand' : 'bg-gray-100 text-gray-600'}`}>
+                {p === 'am' ? t('am') : t('pm')}
+              </button>
+            ))}
           </div>
         )}
-      </div>
+        <Row label={t('duration')}>
+          <span className="font-semibold text-gray-900">{days == null ? '–' : `${fmtNum(days)} ${t('daysUnit')}`}</span>
+        </Row>
+      </Card>
 
-      <div className="rounded-2xl bg-white p-4 shadow-sm">
-        <span className={label}>1. Leave type · Jenis cuti</span>
-        <div className="grid grid-cols-2 gap-2">
-          {TYPES.map((t) => (
-            <button key={t.id} type="button" onClick={() => setType(t.id)} className={chip(type === t.id)}>
-              <div className="text-[15px] font-semibold text-slate-900">{t.en}</div>
-              <div className="text-xs text-slate-500">
-                {t.ms} · {t.zh}
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-2xl bg-white p-4 shadow-sm">
-        <label className={label} htmlFor="start">
-          2. First day · Hari pertama
-        </label>
-        <input
-          id="start"
-          type="date"
-          min={info.today}
-          value={start}
-          onChange={(e) => {
-            setStart(e.target.value)
-            if (end && end < e.target.value) setEnd('')
-          }}
-          className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
-        />
-
-        <span className={`${label} mt-4`}>3. Full or half day · Penuh atau separuh</span>
-        <div className="grid grid-cols-3 gap-2">
-          {DURATIONS.map((d) => (
-            <button key={d.id} type="button" onClick={() => setDuration(d.id)} className={chip(duration === d.id)}>
-              <div className="text-sm font-semibold text-slate-900">{d.en}</div>
-              <div className="text-xs text-slate-500">
-                {d.ms} · {d.zh}
-              </div>
-            </button>
-          ))}
-        </div>
-
-        {!halfDay && (
-          <>
-            <label className={`${label} mt-4`} htmlFor="end">
-              4. Last day · Hari terakhir <span className="font-normal text-slate-400">(empty = 1 day)</span>
-            </label>
-            <input
-              id="end"
-              type="date"
-              min={start || info.today}
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
-            />
-          </>
+      <div className="mx-4 mt-2 space-y-0.5 px-1 text-xs">
+        {bal && <p className="text-gray-500">{t('leaveBalance')}: {fmtNum(bal.remaining)} {t('daysUnit')}</p>}
+        {type === 'annual' && <p className="text-gray-400">{t('annualNote')}</p>}
+        {bal && after != null && (
+          <p className={after < 0 ? 'font-medium text-[#F5222D]' : 'text-gray-500'}>
+            {after < 0 ? `${t('exceeds')} · ` : ''}{t('afterwards')}: {fmtNum(after)} {t('daysUnit')}
+          </p>
         )}
       </div>
 
-      <div className="rounded-2xl bg-white p-4 shadow-sm">
-        <label className={label} htmlFor="reason">
-          {halfDay ? '4' : '5'}. Reason · Sebab <span className="font-normal text-slate-400">(optional)</span>
-        </label>
-        <textarea
-          id="reason"
-          rows={2}
-          maxLength={200}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base"
-          placeholder="e.g. family matters / urusan keluarga"
-        />
-      </div>
-
-      {summary && type && (
-        <div className="rounded-2xl bg-blue-50 p-4 text-[15px] text-slate-800">
-          <b>{TYPES.find((t) => t.id === type)?.en}</b> · {summary}
-          <div className="mt-1 text-xs text-slate-500">Weekends and public holidays are not counted for annual leave.</div>
-        </div>
+      {type === 'medical' && (
+        <Card className="mt-3">
+          <Row label="MC">
+            <span className="flex items-center gap-1 text-brand">
+              <Icon d={EI.clip} size={16} />
+              <span className="max-w-[11rem] truncate">{mc ? mc.name : t('attachMc')}</span>
+            </span>
+            <input
+              type="file" className="hidden"
+              accept="image/jpeg,image/png,image/webp,image/heic,application/pdf"
+              onChange={(e) => {
+                const f = e.target.files?.[0] || null
+                if (f) { const bad = validateMcFile(f, lang); if (bad) { setError(bad); setMc(null); e.target.value = ''; return } }
+                setError(''); setMc(f)
+              }}
+            />
+          </Row>
+          <p className="px-4 pb-3 text-xs text-gray-400">{t('mcLabel')}</p>
+        </Card>
       )}
 
-      {error && <div className="rounded-2xl bg-red-50 p-4 text-[15px] text-red-700">❌ {error}</div>}
+      <Card className="mt-3">
+        <div className="px-4 py-3">
+          <p className="mb-2 text-[15px] text-gray-900">{t('note')}</p>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder={t('notePh')} className="w-full resize-none bg-transparent text-[15px] text-gray-800 placeholder:text-gray-300 focus:outline-none" />
+        </div>
+      </Card>
 
-      <button
-        type="button"
-        disabled={!canSubmit}
-        onClick={submit}
-        className="w-full rounded-xl bg-blue-600 py-4 text-base font-semibold text-white disabled:bg-slate-300"
-      >
-        {busy ? 'Submitting… / Menghantar…' : 'Submit · Hantar · 提交'}
-      </button>
-    </div>
+      {error && <p className="mx-4 mt-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm text-[#F5222D]">{error}</p>}
+
+      <DatePickerSheet
+        open={pickerTarget === 'start'}
+        title={t('startDate')}
+        value={start}
+        min={today}
+        holidayDates={holidayDates}
+        lang={lang}
+        onSelect={(date) => { setStart(date); if (end && date > end) setEnd(date) }}
+        onClose={() => setPickerTarget(null)}
+      />
+      <DatePickerSheet
+        open={pickerTarget === 'end'}
+        title={t('endDate')}
+        value={end}
+        min={start || today}
+        holidayDates={holidayDates}
+        lang={lang}
+        onSelect={(date) => setEnd(date)}
+        onClose={() => setPickerTarget(null)}
+      />
+    </SubPage>
   )
 }

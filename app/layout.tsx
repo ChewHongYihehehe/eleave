@@ -29,6 +29,8 @@ export const metadata: Metadata = {
     apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
   },
   appleWebApp: { capable: true, title: 'E-Leave', statusBarStyle: 'default' },
+  // 网站自己有 BM / EN / 中文 三种语言,不要让浏览器再自动翻译(会把名字、日期、假期名称翻错)
+  other: { google: 'notranslate' },
 }
 
 export const viewport: Viewport = {
@@ -40,7 +42,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${fraunces.variable}`}>
+    <html lang="en" translate="no" className={`${manrope.variable} ${fraunces.variable}`}>
       <body className="min-h-screen bg-paper font-sans text-ink">
         {children}
       </body>

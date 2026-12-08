@@ -118,10 +118,10 @@ export async function sendApplyForm(to: string, emp: WaEmployee) {
     if (url) {
       const ok = await waSendLinkButton(
         to,
-        ['📝 *Apply for leave / Mohon cuti*', balance ? `\n${balance}` : '', '\nTap the button to open the form (with calendar). The link works for 30 minutes.\nTekan butang untuk buka borang. Pautan sah 30 minit.'].filter(Boolean).join('\n'),
-        'Open form / Buka',
+        ['📝 *Mohon cuti*', balance ? `\n${balance}` : '', '\nTekan butang di bawah untuk buka borang (ada kalendar). Pautan sah 30 minit.\nBorang boleh ditukar ke English / 中文 di bahagian atas.'].filter(Boolean).join('\n'),
+        'Buka borang',
         url,
-        'Prefer to choose here? Send "pilih"'
+        'Mahu pilih di sini? Hantar "pilih"'
       )
       if (ok) return
     }
