@@ -148,6 +148,20 @@ export function waSendButtons(to: string, body: string, buttons: { id: string; t
   })
 }
 
+/** 发一个「打开链接」的按钮(cta_url)。只能在 24 小时对话窗口内用。 */
+export function waSendLinkButton(to: string, body: string, buttonText: string, url: string, footer?: string): Promise<boolean> {
+  return waPost({
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      body: { text: body.slice(0, 1024) },
+      ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
+      action: { name: 'cta_url', parameters: { display_text: buttonText.slice(0, 20), url } },
+    },
+  })
+}
+
 /** 发 WhatsApp Flow(表格)。flowName 是在 WhatsApp Manager 建好、已发布的 Flow 名称。 */
 export function waSendFlow(to: string, p: { flowName: string; body: string; cta: string; screen: string; data: Record<string, unknown>; token: string }): Promise<boolean> {
   return waPost({

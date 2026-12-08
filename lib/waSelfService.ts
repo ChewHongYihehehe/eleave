@@ -3,7 +3,8 @@ import { appLink, fmtDays, fmtRange, notifyManagers, esc } from './telegram'
 import { LEAVE_TYPE_LABELS, normalizeWorkWeek } from './leaveRules'
 import { malaysiaToday, toLocalDateStr } from './dateUtils'
 import { submitLeave, LEAVE_TYPES, ACTOR_COLUMNS, type ActorEmployee } from './leaveSubmit'
-import { WA_TEMPLATES, waSendButtons, waSendFlow, waSendList, waSendText } from './whatsapp'
+import { WA_TEMPLATES, waSendButtons, waSendFlow, waSendLinkButton, waSendList, waSendText } from './whatsapp'
+import { createApplyLink } from './waApplyLink'
 import { buildYearReport } from './reportData'
 import { fmtNum, loadReportInputs } from './waReports'
 
@@ -112,17 +113,19 @@ export async function sendApplyForm(to: string, emp: WaEmployee) {
 
   if (!FLOW_ENABLED) {
     await clearSession(to)
-    const days = await upcomingWorkDays(today(), 9)
-    await waSendList(
-      to,
-      ['📝 *Apply for leave / Mohon cuti*', balance ? `\n${balance}` : '', '\n*Step 1:* first day of leave? / Hari pertama cuti?'].filter(Boolean).join('\n'),
-      'Choose date',
-      [
-        ...days.map((d, i) => ({ id: `as:${d.iso}`, title: d.label, description: i === 0 && d.iso === today() ? 'Today / Hari ini' : d.note })),
-        { id: 'ap:other', title: '✏️ Other date', description: 'Tarikh lain (taip) · 其他日期' },
-      ]
-    )
-    return
+    // 首选:发一个专属链接,打开是有日历的请假表格(不用登录)
+    const url = await createApplyLink(emp.id)
+    if (url) {
+      const ok = await waSendLinkButton(
+        to,
+        ['📝 *Apply for leave / Mohon cuti*', balance ? `\n${balance}` : '', '\nTap the button to open the form (with calendar). The link works for 30 minutes.\nTekan butang untuk buka borang. Pautan sah 30 minit.'].filter(Boolean).join('\n'),
+        'Open form / Buka',
+        url,
+        'Prefer to choose here? Send "pilih"'
+      )
+      if (ok) return
+    }
+    return sendApplyChatStart(to, emp)
   }
 
   const ok = await waSendFlow(to, {
@@ -134,6 +137,27 @@ export async function sendApplyForm(to: string, emp: WaEmployee) {
     token: `apply:${emp.id}`,
   })
   if (!ok) await waSendText(to, '⚠️ Could not open the form right now. Please try again in a moment.')
+}
+
+/** 备用:在 WhatsApp 里用选单一步步选日期(员工发「pilih」,或链接发不出去时) */
+export async function sendApplyChatStart(to: string, emp: WaEmployee) {
+  if (emp.employment_type !== 'full_time') {
+    await waSendText(to, 'Part-time staff do not apply for leave in E-Leave. / Pekerja separuh masa tidak memohon cuti di sini.')
+    return
+  }
+  await clearSession(to)
+  const inputs = await loadReportInputs(malaysiaToday().getFullYear(), { includeManagers: true })
+  const balance = annualLeftText(inputs, emp.id)
+  const days = await upcomingWorkDays(today(), 9)
+  await waSendList(
+    to,
+    ['📝 *Apply for leave / Mohon cuti*', balance ? `\n${balance}` : '', '\n*Step 1:* first day of leave? / Hari pertama cuti?'].filter(Boolean).join('\n'),
+    'Choose date',
+    [
+      ...days.map((d, i) => ({ id: `as:${d.iso}`, title: d.label, description: i === 0 && d.iso === today() ? 'Today / Hari ini' : d.note })),
+      { id: 'ap:other', title: '✏️ Other date', description: 'Tarikh lain (taip) · 其他日期' },
+    ]
+  )
 }
 
 // ─── 对话式请假(不用 Flow):日期 → 假期类型 → 全天/半天 → 确认 ───────────────

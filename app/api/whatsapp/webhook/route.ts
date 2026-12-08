@@ -13,7 +13,7 @@ import {
   APPLY_START_RE, APPLY_TYPE_RE, APPLY_DUR_RE, APPLY_OK_RE,
   APPLY_REASON_NO_RE, APPLY_REASON_YES_RE, APPLY_STARTDATE_RE, APPLY_ENDDATE_RE, APPLY_OTHEREND_RE,
   askEndDate, askTypedDate, askReasonStep, startReasonTyping, handleSessionText, clearSession,
-  sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE,
+  sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE, sendApplyChatStart,
 } from '@/lib/waSelfService'
 
 // WhatsApp Cloud API 的 Webhook(在 Meta 后台 Callback URL 填 https://<网站>/api/whatsapp/webhook)。
@@ -111,6 +111,7 @@ const WORDS = {
   today: /^(今天|hari ini|today)$/i,
   week: /^(本周|这星期|这周|minggu ini|this week|week)$/i,
   allBalance: /^(全员余额|baki semua|all balance)$/i,
+  pick: /^(pilih|choose|选|选日期)$/i,
   menu: /^(hi|hello|hai|helo|hey|menu|start|salam|assalamualaikum|你好|菜单|选单)$/i,
 }
 
@@ -208,6 +209,7 @@ async function handleMessage(msg: any) {
     // 正在「打原因」或「打日期」
     if (await handleSessionText(from, emp, t)) return
     if (WORDS.apply.test(t)) return sendApplyForm(from, emp)
+    if (WORDS.pick.test(t)) return sendApplyChatStart(from, emp)
     const aw = WORDS.applyWithDate.exec(t)
     if (aw) {
       const parsed = parseApplyText(aw[2])
