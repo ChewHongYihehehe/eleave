@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabaseAdmin'
 import { waDownloadMedia, waSendButtons, waSendList, waSendText } from './whatsapp'
-import { fmtDays, fmtRange } from './telegram'
+import { fmtDays, fmtRange } from './notify'
 import { MC_ALLOWED_TYPES } from './mcAttachments'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -24,7 +24,7 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
   const mime = String(media?.mime_type || '').split(';')[0].trim().toLowerCase()
   if (!media?.id) return
   if (!MC_ALLOWED_TYPES.includes(mime)) {
-    await waSendText(to, '⚠️ Sila hantar MC sebagai gambar (JPG/PNG) atau PDF.\nPlease send the MC as a photo (JPG/PNG) or PDF.')
+    await waSendText(to, '⚠️ Sila hantar MC sebagai gambar (JPG/PNG) atau PDF.')
     return
   }
 
@@ -43,7 +43,7 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
     await waSendButtons(
       to,
       'ℹ️ Tiada cuti sakit yang menunggu MC.\nJika anda mahu mohon cuti sakit baharu, gunakan borang — MC boleh dilampirkan di sana.\n\nNo sick leave is waiting for an MC. To apply for new sick leave, use the form (you can attach the MC there).',
-      [{ id: 'm:apply', title: 'Mohon cuti / Apply' }]
+      [{ id: 'm:apply', title: 'Mohon cuti' }]
     )
     return
   }
@@ -53,8 +53,8 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
     await waSendText(
       to,
       file.error === 'too_big'
-        ? '⚠️ Fail terlalu besar (maks 5MB). / File is too large (max 5MB).'
-        : '⚠️ Fail tidak dapat diterima. Sila cuba hantar sekali lagi. / Could not receive the file, please send it again.'
+        ? '⚠️ Fail terlalu besar (maks 5MB).'
+        : '⚠️ Fail tidak dapat diterima. Sila cuba hantar sekali lagi.'
     )
     return
   }
@@ -62,7 +62,7 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
   const { error } = await supabaseAdmin.storage.from('mc-attachments').upload(path, file.data, { contentType: mime, upsert: false })
   if (error) {
     console.error('[wa mc] upload failed', error.message)
-    await waSendText(to, '⚠️ MC tidak dapat disimpan. Sila cuba lagi. / Could not save the MC, please try again.')
+    await waSendText(to, '⚠️ MC tidak dapat disimpan. Sila cuba lagi.')
     return
   }
 
@@ -74,7 +74,7 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
       `📎 MC diterima. Lampirkan pada cuti sakit ini?\nAttach to this sick leave?\n\n🏥 ${when(a)}${a.status === 'pending' ? ' ⏳' : ''}`,
       [
         { id: `mca:${a.id}:${path}`, title: '✅ Ya, lampirkan' },
-        { id: `mcx:${path}`, title: 'Batal / Cancel' },
+        { id: `mcx:${path}`, title: 'Batal' },
       ]
     )
     return
@@ -82,10 +82,10 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
   await waSendList(
     to,
     '📎 MC diterima. Untuk cuti sakit yang mana?\nWhich sick leave is this MC for?',
-    'Pilih / Choose',
+    'Pilih',
     [
       ...list.map((a) => ({ id: `mca:${a.id}:${path}`, title: fmtRange(a.start_date, a.end_date).slice(0, 24), description: `${fmtDays(a.total_days)}${a.status === 'pending' ? ' · pending' : ''}` })),
-      { id: `mcx:${path}`, title: 'Batal / Cancel' },
+      { id: `mcx:${path}`, title: 'Batal' },
     ]
   )
 }
@@ -99,18 +99,18 @@ export async function attachMcFromChat(to: string, emp: Emp, appId: string, path
     .eq('id', appId)
     .maybeSingle()
   if (!app || app.employee_id !== emp.id || app.leave_type !== 'medical' || !['approved', 'pending'].includes(app.status)) {
-    await waSendText(to, '⚠️ Cuti ini tidak boleh dilampirkan MC. / This leave cannot take an MC.')
+    await waSendText(to, '⚠️ Cuti ini tidak boleh dilampirkan MC.')
     return
   }
   const old = app.mc_attachment_path as string | null
   const { error } = await supabaseAdmin.from('leave_applications').update({ mc_attachment_path: path }).eq('id', app.id).eq('employee_id', emp.id)
   if (error) {
-    await waSendText(to, '⚠️ Tidak berjaya. Sila cuba lagi. / Failed, please try again.')
+    await waSendText(to, '⚠️ Tidak berjaya. Sila cuba lagi.')
     return
   }
   // 原本有旧的(例如按了两次)就把旧文件删掉
   if (old && old !== path) await supabaseAdmin.storage.from('mc-attachments').remove([old])
-  await waSendText(to, `✅ MC dilampirkan / MC attached\n🏥 ${fmtRange(app.start_date, app.end_date, app.is_half_day ? app.half_day_period : null)} (${fmtDays(app.total_days)})`)
+  await waSendText(to, `✅ MC dilampirkan\n🏥 ${fmtRange(app.start_date, app.end_date, app.is_half_day ? app.half_day_period : null)} (${fmtDays(app.total_days)})`)
 }
 
 /** 按了「取消」:把刚上传的文件删掉 */
@@ -120,5 +120,5 @@ export async function cancelMcFromChat(to: string, emp: Emp, path: string) {
     const { data: used } = await supabaseAdmin.from('leave_applications').select('id').eq('mc_attachment_path', path).limit(1)
     if (!used || used.length === 0) await supabaseAdmin.storage.from('mc-attachments').remove([path])
   }
-  await waSendText(to, 'OK, MC tidak dilampirkan. / OK, not attached.')
+  await waSendText(to, 'OK, MC tidak dilampirkan.')
 }

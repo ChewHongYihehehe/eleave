@@ -12,7 +12,8 @@ import {
 import { malaysiaToday, toLocalDateStr } from './dateUtils'
 import { logAudit } from './auditLog'
 import { holidayDatesForGroup } from './holidays'
-import { appLink, esc, fmtDays, fmtRange, notifyEmployee, notifyManagers } from './telegram'
+import { esc, fmtDays, fmtRange, notifyEmployee, notifyManagers } from './notify'
+import { jenis } from './waText'
 import { WA_TEMPLATES } from './whatsapp'
 
 
@@ -283,43 +284,16 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
     })
   }
 
-  // ─── Telegram 通知(失败不影响申请本身;见 lib/telegram.ts)───────────────
-  const typeLabel = esc(LEAVE_TYPE_LABELS[leaveType] ?? leaveType)
+  // ─── WhatsApp 通知(马来文;失败不影响申请本身)───────────────────────────
   const when = `${fmtRange(startDate, actualEndDate, isHalfDay ? halfDayPeriod : null)} (${fmtDays(totalDays)})`
   if (isRecordMode) {
-    await notifyEmployee(
-      target.id,
-      `📝 <b>Leave recorded for you</b>\nYour manager recorded ${typeLabel} leave:\n${when}\nStatus: approved`
-    )
+    await notifyEmployee(target.id, `📝 <b>Cuti direkodkan untuk anda</b>\nPengurus anda merekodkan ${esc(jenis(leaveType))}:\n${when}\nStatus: diluluskan`)
   } else {
-    const link = appLink(`/approve/${inserted.id}`)
-    await notifyManagers(
-      [
-        '🆕 <b>New leave request</b>',
-        esc(target.full_name),
-        `${typeLabel} · ${when}`,
-        reason ? `Reason: ${esc(reason.slice(0, 200))}` : '',
-        link ? `\nReview: ${link}` : '',
-      ].filter(Boolean).join('\n'),
-      actor.id,
-      {
-        applicationId: inserted.id,
-        buttons: [
-          { text: '✅ Approve', callback_data: `a:${inserted.id}` },
-          { text: '❌ Reject', callback_data: `r:${inserted.id}` },
-        ],
-      },
-      {
-        template: WA_TEMPLATES.newRequest,
-        params: [
-          target.full_name,
-          `${LEAVE_TYPE_LABELS[leaveType] ?? leaveType}, ${fmtRange(startDate, actualEndDate, isHalfDay ? halfDayPeriod : null)} (${fmtDays(totalDays)})`,
-          reason ? reason.slice(0, 200) : '-',
-          link ?? '-',
-        ],
-        buttonPayloads: [`a:${inserted.id}`, `r:${inserted.id}`],
-      }
-    )
+    await notifyManagers('', actor.id, undefined, {
+      template: WA_TEMPLATES.newRequest,
+      params: [target.full_name, `${jenis(leaveType)}, ${when}`, reason ? reason.slice(0, 200) : '-', 'Tekan butang di bawah'],
+      buttonPayloads: [`a:${inserted.id}`, `r:${inserted.id}`],
+    })
   }
 
   return res({ application: inserted })

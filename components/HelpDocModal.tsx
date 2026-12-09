@@ -199,7 +199,7 @@ export default function HelpDocModal({
                 >
                   <div className="flex items-center gap-2.5">
                     <span className="flex h-6 w-6 items-center justify-center rounded-md bg-pine-soft text-pine text-xs font-bold">1</span>
-                    <span className="font-semibold">请假审批与 Telegram 实时通知流转</span>
+                    <span className="font-semibold">请假审批与 WhatsApp 实时通知流转</span>
                   </div>
                   <span className="text-xs text-ink-faint">{expandedSection === 'mgr-approve' ? '▲ 收起' : '▼ 展开'}</span>
                 </button>
@@ -214,8 +214,8 @@ export default function HelpDocModal({
                         <p className="text-ink-faint">登录后台在「审批中心」一键查看单据明细、MC 证明原图并点击「Approve」或「Reject」。</p>
                       </div>
                       <div className="p-3 bg-paper rounded-lg border border-line/50">
-                        <p className="font-bold text-ink mb-1">Telegram Bot 移动审批</p>
-                        <p className="text-ink-faint">在通知设置中绑定 Telegram 账号后，员工提交申请时 Bot 会推送通知，支持手机上快速批复。</p>
+                        <p className="font-bold text-ink mb-1">WhatsApp 手机审批</p>
+                        <p className="text-ink-faint">员工提交申请时，负责人的 WhatsApp 会收到通知，直接按「Luluskan / Tolak」按钮批复；也可以发任何讯息打开选单。</p>
                       </div>
                     </div>
                   </div>

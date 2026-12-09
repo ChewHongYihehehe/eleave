@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { loadApplyLink, markApplyLinkUsed } from '@/lib/waApplyLink'
 import { submitLeave, LEAVE_TYPES, type ActorEmployee } from '@/lib/leaveSubmit'
 import { malaysiaToday, toLocalDateStr } from '@/lib/dateUtils'
-import { fmtDays, fmtRange } from '@/lib/telegram'
+import { fmtDays, fmtRange } from '@/lib/notify'
 import { DEFAULT_WORK_WEEK, daysInYear, getEntitlementForYear, normalizeWorkWeek, type WorkWeek } from '@/lib/leaveRules'
 import { holidaysForGroup } from '@/lib/holidays'
 import { MC_ALLOWED_TYPES, MC_MAX_FILE_SIZE } from '@/lib/mcAttachments'
@@ -50,6 +50,26 @@ async function loadContext(emp: ActorEmployee) {
     return { type, total, remaining: Math.max(0, total - (used[type] || 0) - (pending[type] || 0)) }
   }).filter((b) => b.total > 0)
   return { holidayDates, workWeek, balances }
+}
+
+/** submitLeave 的错误是英文(网站共用),这里换成马来文 */
+function toMalay(err: string | undefined): string {
+  if (!err) return 'Gagal menghantar. Sila cuba lagi.'
+  const m = err.match(/^Insufficient .* balance for (\d{4})\. You have ([\d.]+) day\(s\) left, but this request uses ([\d.]+) day/)
+  if (m) return `Baki cuti tidak mencukupi untuk ${m[1]}. Baki anda ${m[2]} hari, tetapi permohonan ini ${m[3]} hari.`
+  const map: [RegExp, string][] = [
+    [/overlaps with an existing/, 'Tarikh ini bertindih dengan permohonan cuti yang sedia ada.'],
+    [/no working days/, 'Tarikh yang dipilih tiada hari bekerja (hujung minggu / cuti umum tidak dikira).'],
+    [/date in the past/, 'Tidak boleh memohon untuk tarikh yang sudah lepas.'],
+    [/End date cannot be before/, 'Tarikh akhir tidak boleh sebelum tarikh mula.'],
+    [/choose AM or PM/, 'Sila pilih pagi atau petang untuk separuh hari.'],
+    [/choose valid dates/, 'Sila pilih tarikh yang betul.'],
+    [/Invalid leave type/, 'Jenis cuti tidak sah.'],
+    [/MC attachment can only/, 'MC hanya boleh dilampirkan untuk cuti sakit.'],
+    [/deactivated|part-time|Part-time|protected|Not authorized|not found/, 'Akaun anda tidak boleh memohon cuti di sini. Sila hubungi majikan.'],
+  ]
+  for (const [re, ms] of map) if (re.test(err)) return ms
+  return 'Gagal menghantar. Sila cuba lagi.'
 }
 
 export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
@@ -119,7 +139,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     mcAttachmentPath,
   })
   if (result.status !== 200) {
-    return NextResponse.json({ error: result.body?.error ?? pick(lang, 'Gagal menghantar. Sila cuba lagi.', 'Failed to submit. Please try again.', '提交失败,请重试。') }, { status: result.status })
+    return NextResponse.json({ error: toMalay(result.body?.error) }, { status: result.status })
   }
 
   await markApplyLinkUsed(params.token)

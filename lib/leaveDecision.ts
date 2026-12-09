@@ -1,12 +1,12 @@
 import { supabaseAdmin } from './supabaseAdmin'
 import { logAudit, type AuditAction } from './auditLog'
-import { appLink, esc, fmtDays, fmtRange, notifyEmployee, resolveNotices } from './telegram'
-import { LEAVE_TYPE_LABELS } from './leaveRules'
+import { esc, fmtDays, fmtRange, notifyEmployee } from './notify'
+import { jenis } from './waText'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 负责人对请假申请做的决定 —— 批准 / 拒绝 / 直接取消 / 确认取消请求 / 不同意取消请求。
 //
-// 网页(/api/leave-applications/decision)和 Telegram 按钮(/api/telegram/webhook)
+// 网页(/api/leave-applications/decision)和 WhatsApp 按钮(/api/whatsapp/webhook)
 // 共用这一份,所以两边的规则永远一致:谁能做、什么状态才能做、要不要理由、
 // 写不写审计日志、通知谁,都只在这里定义一次。
 // ─────────────────────────────────────────────────────────────────────────────
@@ -96,35 +96,23 @@ export async function applyDecisions(params: {
       details: { ...(auditDetails || {}), via },
     })
 
-    const typeLabel = esc(LEAVE_TYPE_LABELS[row.leave_type] ?? row.leave_type)
+    // 通知申请人(WhatsApp,马来文;没填号码的人会被静默跳过)
+    const typeLabel = esc(jenis(row.leave_type))
     const when = `${fmtRange(row.start_date, row.end_date, row.is_half_day ? row.half_day_period : null)} (${fmtDays(row.total_days)})`
-    const why = reason ? `\nReason: ${esc(reason.slice(0, 300))}` : ''
-    const link = appLink('/dashboard')
-    const tail = link ? `\n\n${link}` : ''
-    const by = esc(managerName)
-
-    // 1) 通知申请人(没绑定 Telegram 的人会被静默跳过)
-    // 2) 把负责人们手上那条"带按钮的通知"改成结果
+    const why = reason ? `\nSebab: ${esc(reason.slice(0, 300))}` : ''
     let toEmployee: string
-    let resultLine: string
     if (action === 'approve') {
-      toEmployee = `✅ <b>Leave approved</b>\n${typeLabel} · ${when}${tail}`
-      resultLine = `✅ <b>Approved</b> by ${by}`
+      toEmployee = `✅ <b>Cuti diluluskan</b>\n${typeLabel} · ${when}`
     } else if (action === 'reject') {
-      toEmployee = `❌ <b>Leave rejected</b>\n${typeLabel} · ${when}${why}${tail}`
-      resultLine = `❌ <b>Rejected</b> by ${by}${why}`
+      toEmployee = `❌ <b>Cuti ditolak</b>\n${typeLabel} · ${when}${why}`
     } else if (action === 'cancel') {
-      toEmployee = `⚠️ <b>Leave cancelled by your manager</b>\n${typeLabel} · ${when}${why}${tail}`
-      resultLine = `⚠️ <b>Cancelled</b> by ${by}${why}`
+      toEmployee = `⚠️ <b>Cuti dibatalkan oleh pengurus</b>\n${typeLabel} · ${when}${why}`
     } else if (action === 'confirm_cancellation') {
-      toEmployee = `✅ <b>Cancellation confirmed</b>\nYour ${typeLabel} leave (${when}) has been cancelled.${tail}`
-      resultLine = `✅ <b>Cancellation confirmed</b> by ${by}`
+      toEmployee = `✅ <b>Pembatalan disahkan</b>\n${typeLabel} (${when}) telah dibatalkan.`
     } else {
-      toEmployee = `ℹ️ <b>Cancellation declined</b>\nYour ${typeLabel} leave (${when}) stays approved.${why}${tail}`
-      resultLine = `ℹ️ <b>Cancellation declined</b> by ${by}${why}`
+      toEmployee = `ℹ️ <b>Permintaan batal ditolak</b>\n${typeLabel} (${when}) kekal diluluskan.${why}`
     }
     after.push(notifyEmployee(row.employee_id, toEmployee))
-    after.push(resolveNotices(row.id, resultLine))
   }
 
   await Promise.allSettled(after)

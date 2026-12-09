@@ -11,19 +11,19 @@ export function renderBalanceImage(rows: BalanceRow[], year: number, asOf: strin
     width: w, display: 'flex', justifyContent: align === 'left' ? 'flex-start' : 'flex-end', paddingRight: 18, paddingLeft: align === 'left' ? 24 : 0,
   })
   const cols = [
-    { label: 'Staff', w: 500, align: 'left' as const },
-    { label: 'Entitled', w: 120 },
-    { label: 'B/F', w: 80 },
-    { label: 'Taken', w: 150 },
-    { label: 'Balance', w: 150 },
+    { label: 'Pekerja', w: 500, align: 'left' as const },
+    { label: 'Layak', w: 120 },
+    { label: 'B/B', w: 80 },
+    { label: 'Diambil', w: 150 },
+    { label: 'Baki', w: 150 },
   ]
 
   return new ImageResponse(
     (
       <div style={{ width: W, height, display: 'flex', flexDirection: 'column', background: '#fff', fontSize: 22, color: '#0f172a' }}>
         <div style={{ display: 'flex', flexDirection: 'column', background: '#0b6bcb', color: '#fff', padding: '28px 32px', height: 150 }}>
-          <div style={{ fontSize: 34, fontWeight: 700 }}>Annual Leave Balance · Baki Cuti Tahunan</div>
-          <div style={{ fontSize: 20, opacity: 0.85, marginTop: 8 }}>{`Pure Water House · ${year} · as of ${asOf} · ${rows.length} staff`}</div>
+          <div style={{ fontSize: 34, fontWeight: 700 }}>Baki Cuti Tahunan</div>
+          <div style={{ fontSize: 20, opacity: 0.85, marginTop: 8 }}>{`Pure Water House · ${year} · setakat ${asOf} · ${rows.length} pekerja`}</div>
         </div>
         <div style={{ display: 'flex', background: '#f1f5f9', color: '#475569', fontWeight: 700, height: 56, alignItems: 'center', borderBottom: '2px solid #e2e8f0' }}>
           {cols.map((c) => <div key={c.label} style={cell(c.w, c.align)}>{c.label}</div>)}

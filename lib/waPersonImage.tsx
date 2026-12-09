@@ -4,7 +4,7 @@ import { fmtNum, type PersonCard } from './waReports'
 // 单个员工的请假详情(PNG),风格和全员余额表一样。
 // 图片字型只有拉丁字母,所以文字都用英文 / 马来文。
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
 const d = (iso: string) => {
   const [, m, day] = iso.split('-').map(Number)
   return `${day} ${MONTHS[m - 1]}`
@@ -13,9 +13,9 @@ const range = (r: PersonCard['records'][number]) =>
   r.start === r.end ? `${d(r.start)}${r.half ? ` (${r.half})` : ''}` : `${d(r.start)} – ${d(r.end)}`
 
 const STATUS = {
-  approved: { label: 'Approved · Lulus', bg: '#e8f5ec', fg: '#1b7f3b' },
-  pending: { label: 'Pending · Menunggu', bg: '#fff6e0', fg: '#a86800' },
-  cancel_req: { label: 'Cancel req. · Mohon batal', bg: '#fdecec', fg: '#c62828' },
+  approved: { label: 'Lulus', bg: '#e8f5ec', fg: '#1b7f3b' },
+  pending: { label: 'Menunggu', bg: '#fff6e0', fg: '#a86800' },
+  cancel_req: { label: 'Mohon batal', bg: '#fdecec', fg: '#c62828' },
 } as const
 
 const MAX_ROWS = 20
@@ -47,7 +47,7 @@ export function renderPersonImage(c: PersonCard, asOf: string): ImageResponse {
             {c.name.length > 40 ? `${c.name.slice(0, 39)}…` : c.name}
           </div>
           <div style={{ fontSize: 20, opacity: 0.85, marginTop: 8 }}>
-            {`${c.no ? `Staff #${c.no} · ` : ''}Leave ${c.year} · as of ${asOf}`}
+            {`${c.no ? `No. ${c.no} · ` : ''}Cuti ${c.year} · setakat ${asOf}`}
           </div>
         </div>
 
@@ -56,24 +56,23 @@ export function renderPersonImage(c: PersonCard, asOf: string): ImageResponse {
           <div style={{ display: 'flex', flexDirection: 'column', padding: '26px 32px 0', height: summaryH }}>
             <div style={{ display: 'flex', alignItems: 'center', height: 110 }}>
               <div style={{ display: 'flex', flexDirection: 'column', width: 300 }}>
-                <div style={{ fontSize: 20, color: '#64748b' }}>Annual leave balance</div>
-                <div style={{ fontSize: 20, color: '#64748b' }}>Baki cuti tahunan</div>
+                <div style={{ fontSize: 22, color: '#64748b' }}>Baki cuti tahunan</div>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline' }}>
                 <div style={{ fontSize: 84, fontWeight: 700, color: low ? '#c62828' : '#1b7f3b' }}>{fmtNum(c.al.balance)}</div>
-                <div style={{ fontSize: 28, color: '#64748b', marginLeft: 12 }}>days / hari</div>
+                <div style={{ fontSize: 28, color: '#64748b', marginLeft: 12 }}>hari</div>
               </div>
             </div>
             <div style={{ display: 'flex', marginTop: 18 }}>
-              {stat('Entitled · Kelayakan', fmtNum(c.al.entitled))}
-              {stat('B/F · Dibawa', fmtNum(c.al.bf))}
-              {stat('Taken · Diambil', fmtNum(c.al.taken))}
-              {stat('Pending · Menunggu', fmtNum(c.al.pending), true)}
+              {stat('Kelayakan', fmtNum(c.al.entitled))}
+              {stat('Dibawa (B/B)', fmtNum(c.al.bf))}
+              {stat('Diambil', fmtNum(c.al.taken))}
+              {stat('Menunggu', fmtNum(c.al.pending), true)}
             </div>
             <div style={{ display: 'flex', marginTop: 14 }}>
-              {stat('MC · Cuti sakit', `${fmtNum(c.mc!.taken)} / ${fmtNum(c.mc!.entitled)}`)}
-              {stat('Unpaid · Tanpa gaji', fmtNum(c.unpaid ?? 0))}
-              {stat('Maternity / Paternity', fmtNum(c.other ?? 0), true)}
+              {stat('Cuti sakit (MC)', `${fmtNum(c.mc!.taken)} / ${fmtNum(c.mc!.entitled)}`)}
+              {stat('Tanpa gaji', fmtNum(c.unpaid ?? 0))}
+              {stat('Bersalin / Paterniti', fmtNum(c.other ?? 0), true)}
             </div>
           </div>
         ) : (
@@ -85,16 +84,16 @@ export function renderPersonImage(c: PersonCard, asOf: string): ImageResponse {
         {/* 记录 */}
         <div style={{ display: 'flex', flexDirection: 'column', padding: '0 32px' }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', height: 70, paddingBottom: 12, fontSize: 24, fontWeight: 700 }}>
-            {`Leave records ${c.year} · Rekod cuti`}
+            {`Rekod cuti ${c.year}`}
           </div>
           {rows.length === 0 ? (
-            <div style={{ display: 'flex', height: 70, alignItems: 'center', color: '#94a3b8' }}>No leave this year · Tiada cuti tahun ini</div>
+            <div style={{ display: 'flex', height: 70, alignItems: 'center', color: '#94a3b8' }}>Tiada cuti tahun ini</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden' }}>
               <div style={{ display: 'flex', height: 50, alignItems: 'center', background: '#f1f5f9', color: '#475569', fontWeight: 700, fontSize: 19 }}>
-                <div style={{ display: 'flex', width: 270, paddingLeft: 18 }}>Date · Tarikh</div>
-                <div style={{ display: 'flex', width: 270 }}>Type · Jenis</div>
-                <div style={{ display: 'flex', width: 100, justifyContent: 'flex-end', paddingRight: 24 }}>Days</div>
+                <div style={{ display: 'flex', width: 270, paddingLeft: 18 }}>Tarikh</div>
+                <div style={{ display: 'flex', width: 270 }}>Jenis</div>
+                <div style={{ display: 'flex', width: 100, justifyContent: 'flex-end', paddingRight: 24 }}>Hari</div>
                 <div style={{ display: 'flex', flex: 1 }}>Status</div>
               </div>
               {rows.map((r, i) => {
@@ -112,11 +111,11 @@ export function renderPersonImage(c: PersonCard, asOf: string): ImageResponse {
               })}
             </div>
           )}
-          {more > 0 ? <div style={{ display: 'flex', height: 40, alignItems: 'center', color: '#94a3b8', fontSize: 18 }}>{`+ ${more} more · lagi (see Excel report)`}</div> : null}
+          {more > 0 ? <div style={{ display: 'flex', height: 40, alignItems: 'center', color: '#94a3b8', fontSize: 18 }}>{`+ ${more} lagi (lihat laporan Excel)`}</div> : null}
         </div>
 
         <div style={{ display: 'flex', padding: '18px 32px', color: '#64748b', fontSize: 17, marginTop: 'auto' }}>
-          Pending is already deducted from the balance · Cuti menunggu sudah ditolak daripada baki
+          Cuti yang menunggu kelulusan sudah ditolak daripada baki
         </div>
       </div>
     ),

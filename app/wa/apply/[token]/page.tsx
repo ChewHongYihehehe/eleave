@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { useLang, leaveTypeName, LANG_OPTIONS, type Lang } from '@/lib/lang'
+import { useLang, leaveTypeName } from '@/lib/lang'
 import { calculateLeaveDays, calculateWorkingDays, LEAVE_TYPE_LABELS, DEFAULT_WORK_WEEK, type WorkWeek } from '@/lib/leaveRules'
 import { validateMcFile } from '@/lib/mcAttachments'
 import { Card, EI, Icon, SubPage } from '@/components/employee/EmployeeShell'
@@ -71,7 +71,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default function WaApplyPage({ params }: { params: { token: string } }) {
-  const { lang, setLang, t } = useLang()
+  const { lang, t } = useLang('ms')
   const x = (k: TxtKey) => TXT[k][lang]
 
   const [info, setInfo] = useState<Info | null>(null)
@@ -87,15 +87,6 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
   const [busy, setBusy] = useState(false)
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null)
   const [done, setDone] = useState<{ summary: string; wa: string } | null>(null)
-
-  // 预设马来文:这个浏览器之前没选过语言,才设成 BM(选过的话尊重他的选择)
-  useEffect(() => {
-    try {
-      if (!localStorage.getItem('eleave-lang')) setLang('ms')
-    } catch {
-      setLang('ms')
-    }
-  }, [setLang])
 
   useEffect(() => {
     fetch(`/api/wa-apply/${encodeURIComponent(params.token)}`, { cache: 'no-store' })
@@ -120,27 +111,11 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
       : calculateLeaveDays(start, realEnd, half)
   }, [type, start, realEnd, half, holidayDates, workWeek])
 
-  const langSwitch = (
-    <div className="flex overflow-hidden rounded-lg border border-gray-200 text-xs">
-      {LANG_OPTIONS.map((o) => (
-        <button
-          key={o.key}
-          type="button"
-          onClick={() => setLang(o.key as Lang)}
-          className={`px-2.5 py-1 ${lang === o.key ? 'bg-brand font-semibold text-white' : 'bg-white text-gray-500'}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-
   // 链接无效 / 过期 / 已用 / 提交成功 —— 都只剩「回到 WhatsApp」
   if (fatal || done) {
     const wa = done?.wa || fatal?.wa || ''
     return (
-      <SubPage title={t('applyLeave')} hideBack>
-        <div className="mx-4 mt-3 flex justify-end">{langSwitch}</div>
+      <SubPage title={t('applyLeave')} hideBack forceLang="ms">
         <div className="mx-4 mt-3 rounded-2xl bg-white p-6 text-center shadow-sm">
           <div className="text-4xl">{done ? '✅' : '⚠️'}</div>
           {done ? (
@@ -164,7 +139,7 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
 
   if (!info) {
     return (
-      <SubPage title={t('applyLeave')} hideBack>
+      <SubPage title={t('applyLeave')} hideBack forceLang="ms">
         <p className="mt-10 text-center text-sm text-gray-400">{t('loading')}</p>
       </SubPage>
     )
@@ -207,10 +182,9 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
   )
 
   return (
-    <SubPage title={t('applyLeave')} hideBack footer={footer}>
+    <SubPage title={t('applyLeave')} hideBack forceLang="ms" footer={footer}>
       <div className="mx-4 mt-3 flex items-center justify-between gap-3">
         <p className="truncate text-sm text-gray-500">{info.name}</p>
-        {langSwitch}
       </div>
       <div className="h-2" />
       <Card>

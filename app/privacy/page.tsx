@@ -25,7 +25,7 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>Employee details: name, staff ID, start date, employment type, IC number (optional).</li>
           <li>Leave records: leave type, dates, reason, approval status, and medical certificates you upload.</li>
-          <li>Contact details for notifications: WhatsApp phone number and, if you connect it, Telegram chat ID.</li>
+          <li>Contact details for notifications: WhatsApp phone number.</li>
           <li>Messages you send to our WhatsApp number, and button taps on our notifications.</li>
         </ul>
       </Section>
@@ -44,7 +44,7 @@ export default function PrivacyPage() {
 
       <Section title="Who can see it">
         Employees can see their own records. Managers and HR can see the records of the staff they manage. Our service
-        providers (Supabase for data storage, Vercel for hosting, Meta for WhatsApp, Telegram if you connect it) process data
+        providers (Supabase for data storage, Vercel for hosting, Meta for WhatsApp) process data
         only to run this system.
       </Section>
 

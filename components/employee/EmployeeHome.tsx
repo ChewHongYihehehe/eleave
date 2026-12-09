@@ -39,7 +39,6 @@ export default function EmployeeHome() {
     { href: '/dashboard/apply', label: t('applyLeave'), icon: EI.plus, grad: 'linear-gradient(135deg, #1677FF, #4096FF)' },
     { href: '/dashboard/records', label: t('myRecords'), icon: EI.records, grad: 'linear-gradient(135deg, #FA8C16, #FFA940)' },
     { href: '/dashboard/records?tab=pending', label: t('pendingTile'), icon: EI.clock, grad: 'linear-gradient(135deg, #13C2C2, #36CFC9)', badge: pendingCount },
-    { href: '/notifications', label: t('telegram'), icon: EI.bell, grad: 'linear-gradient(135deg, #722ED1, #9254DE)' },
   ]
 
   return (
@@ -102,7 +101,7 @@ export default function EmployeeHome() {
         {/* 快捷功能:白色卡片里一排渐变图标 */}
         <div className="mx-4 mt-5 rounded-2xl bg-white p-4">
           <p className="mb-3 text-[15px] font-semibold text-gray-900">{t('quickActions')}</p>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             {tiles.map((x) => (
               <Link key={x.href} href={x.href} className="flex flex-col items-center gap-1.5 active:opacity-60">
                 <span className="relative flex h-12 w-12 items-center justify-center rounded-[14px] text-white" style={{ background: x.grad }}>

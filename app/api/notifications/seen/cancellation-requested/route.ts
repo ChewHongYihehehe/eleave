@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { getActiveEmployee } from '@/lib/serverAuth'
-import { appLink, esc, fmtDays, fmtRange, notifyManagers } from '@/lib/telegram'
+import { appLink, esc, fmtDays, fmtRange, notifyManagers } from '@/lib/notify'
 import { WA_TEMPLATES } from '@/lib/whatsapp'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
 

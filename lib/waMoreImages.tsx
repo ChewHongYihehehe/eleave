@@ -4,8 +4,8 @@ import type { MyRecords, WeekData } from './waImageData'
 
 // 「我的记录」和「本周谁请假」两张图片。风格和余额图一致;图片字型只有拉丁字母,所以用英文 / 马来文。
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
+const DOW = ['Ahd', 'Isn', 'Sel', 'Rab', 'Kha', 'Jum', 'Sab']
 const dm = (iso: string) => {
   const [, m, d] = iso.split('-').map(Number)
   return `${d} ${MONTHS[m - 1]}`
@@ -13,20 +13,20 @@ const dm = (iso: string) => {
 const dmy = (iso: string) => `${dm(iso)} ${iso.slice(0, 4)}`
 
 const TYPE: Record<string, { label: string; short: string; color: string; soft: string }> = {
-  annual: { label: 'Annual / Tahunan', short: 'AL', color: '#1677ff', soft: '#e6f0ff' },
-  medical: { label: 'MC / Sakit', short: 'MC', color: '#e5484d', soft: '#fdecec' },
-  unpaid: { label: 'Unpaid / Tanpa Gaji', short: 'UL', color: '#8c8c8c', soft: '#f0f0f0' },
-  maternity: { label: 'Maternity / Bersalin', short: 'ML', color: '#d6409f', soft: '#fcebf5' },
-  paternity: { label: 'Paternity', short: 'PL', color: '#7c3aed', soft: '#f1ebff' },
+  annual: { label: 'Tahunan', short: 'CT', color: '#1677ff', soft: '#e6f0ff' },
+  medical: { label: 'Sakit (MC)', short: 'MC', color: '#e5484d', soft: '#fdecec' },
+  unpaid: { label: 'Tanpa Gaji', short: 'TG', color: '#8c8c8c', soft: '#f0f0f0' },
+  maternity: { label: 'Bersalin', short: 'CB', color: '#d6409f', soft: '#fcebf5' },
+  paternity: { label: 'Paterniti', short: 'CP', color: '#7c3aed', soft: '#f1ebff' },
 }
 const typeOf = (t: string) => TYPE[t] ?? { label: t, short: t.slice(0, 2).toUpperCase(), color: '#64748b', soft: '#f1f5f9' }
 
 const STATUS = {
-  approved: { label: 'Approved · Lulus', bg: '#e8f5ec', fg: '#1b7f3b' },
-  pending: { label: 'Pending · Menunggu', bg: '#fff6e0', fg: '#a86800' },
-  cancel_req: { label: 'Cancel req. · Mohon batal', bg: '#fdecec', fg: '#c62828' },
-  rejected: { label: 'Rejected · Ditolak', bg: '#fdecec', fg: '#c62828' },
-  cancelled: { label: 'Cancelled · Dibatalkan', bg: '#f1f5f9', fg: '#64748b' },
+  approved: { label: 'Lulus', bg: '#e8f5ec', fg: '#1b7f3b' },
+  pending: { label: 'Menunggu', bg: '#fff6e0', fg: '#a86800' },
+  cancel_req: { label: 'Mohon batal', bg: '#fdecec', fg: '#c62828' },
+  rejected: { label: 'Ditolak', bg: '#fdecec', fg: '#c62828' },
+  cancelled: { label: 'Dibatalkan', bg: '#f1f5f9', fg: '#64748b' },
 } as const
 
 const header = (title: string, sub: string) => (
@@ -48,16 +48,16 @@ export function renderRecordsImage(r: MyRecords, asOf: string): ImageResponse {
   return new ImageResponse(
     (
       <div style={{ width: W, height, display: 'flex', flexDirection: 'column', background: '#fff', fontSize: 22, color: '#0f172a' }}>
-        {header(r.name.length > 40 ? `${r.name.slice(0, 39)}…` : r.name, `My leave records · Rekod cuti saya · as of ${asOf}`)}
+        {header(r.name.length > 40 ? `${r.name.slice(0, 39)}…` : r.name, `Rekod cuti saya · setakat ${asOf}`)}
         <div style={{ display: 'flex', flexDirection: 'column', padding: '30px 32px 0' }}>
           {r.rows.length === 0 ? (
-            <div style={{ display: 'flex', height: 80, alignItems: 'center', color: '#94a3b8' }}>No applications yet · Tiada permohonan lagi</div>
+            <div style={{ display: 'flex', height: 80, alignItems: 'center', color: '#94a3b8' }}>Tiada permohonan lagi</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden' }}>
               <div style={{ display: 'flex', height: 50, alignItems: 'center', background: '#f1f5f9', color: '#475569', fontWeight: 700, fontSize: 19 }}>
-                <div style={{ display: 'flex', width: 300, paddingLeft: 18 }}>Date · Tarikh</div>
-                <div style={{ display: 'flex', width: 250 }}>Type · Jenis</div>
-                <div style={{ display: 'flex', width: 90, justifyContent: 'flex-end', paddingRight: 24 }}>Days</div>
+                <div style={{ display: 'flex', width: 300, paddingLeft: 18 }}>Tarikh</div>
+                <div style={{ display: 'flex', width: 250 }}>Jenis</div>
+                <div style={{ display: 'flex', width: 90, justifyContent: 'flex-end', paddingRight: 24 }}>Hari</div>
                 <div style={{ display: 'flex', flex: 1 }}>Status</div>
               </div>
               {r.rows.map((x, i) => {
@@ -76,7 +76,7 @@ export function renderRecordsImage(r: MyRecords, asOf: string): ImageResponse {
                     </div>
                     {x.note ? (
                       <div style={{ display: 'flex', paddingLeft: 18, marginTop: 4, fontSize: 16, color: '#64748b', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                        {`Note: ${x.note.length > 90 ? `${x.note.slice(0, 89)}…` : x.note}`}
+                        {`Nota: ${x.note.length > 90 ? `${x.note.slice(0, 89)}…` : x.note}`}
                       </div>
                     ) : null}
                   </div>
@@ -112,7 +112,7 @@ export function renderWeekImage(w: WeekData): ImageResponse {
   return new ImageResponse(
     (
       <div style={{ width: W, height, display: 'flex', flexDirection: 'column', background: '#fff', fontSize: 21, color: '#0f172a' }}>
-        {header('On leave this week · Bercuti minggu ini', `${dm(first)} – ${dmy(last)} · ${w.people.length} staff`)}
+        {header('Bercuti minggu ini', `${dm(first)} – ${dmy(last)} · ${w.people.length} pekerja`)}
         <div style={{ display: 'flex', flexDirection: 'column', padding: '30px 32px 0' }}>
           {/* 星期表头 */}
           <div style={{ display: 'flex', height: 84 }}>
@@ -125,7 +125,7 @@ export function renderWeekImage(w: WeekData): ImageResponse {
                 <div style={{ display: 'flex', flex: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', borderRadius: 12, background: isToday ? '#0b6bcb' : off ? '#f1f5f9' : '#fff', color: isToday ? '#fff' : off ? '#94a3b8' : '#0f172a', border: isToday ? 'none' : '1px solid #e2e8f0' }}>
                   <div style={{ fontSize: 18, fontWeight: 700 }}>{DOW[d.dow]}</div>
                   <div style={{ fontSize: 24, fontWeight: 700 }}>{dm(d.iso).split(' ')[0]}</div>
-                  {d.holiday ? <div style={{ fontSize: 13, fontWeight: 700, color: isToday ? '#fff' : '#a86800' }}>{d.holidayAll ? 'PH' : 'PH*'}</div> : null}
+                  {d.holiday ? <div style={{ fontSize: 13, fontWeight: 700, color: isToday ? '#fff' : '#a86800' }}>{d.holidayAll ? 'Cuti umum' : 'Cuti umum*'}</div> : null}
                 </div>
                 </div>
               )
@@ -133,7 +133,7 @@ export function renderWeekImage(w: WeekData): ImageResponse {
           </div>
           {/* 每人一行 */}
           {w.people.length === 0 ? (
-            <div style={{ display: 'flex', height: 90, alignItems: 'center', color: '#94a3b8' }}>Nobody on leave this week · Tiada sesiapa bercuti</div>
+            <div style={{ display: 'flex', height: 90, alignItems: 'center', color: '#94a3b8' }}>Tiada sesiapa bercuti minggu ini</div>
           ) : (
             w.people.map((p, r) => (
               <div key={r} style={{ display: 'flex', height: ROW_H, alignItems: 'center', borderBottom: '1px solid #eef2f6' }}>
@@ -173,11 +173,11 @@ export function renderWeekImage(w: WeekData): ImageResponse {
             ))}
             <div style={{ display: 'flex', alignItems: 'center' }}>
               <div style={{ display: 'flex', width: 34, height: 24, borderRadius: 6, border: '2px dashed #1677ff', background: '#e6f0ff', marginRight: 6 }} />
-              Pending · Menunggu
+              Menunggu kelulusan
             </div>
           </div>
           {holidays.map((d) => (
-            <div key={d.iso} style={{ display: 'flex', height: 30, fontSize: 17, color: '#a86800' }}>{`PH ${DOW[d.dow]} ${dm(d.iso)}: ${d.holiday}`}</div>
+            <div key={d.iso} style={{ display: 'flex', height: 30, fontSize: 17, color: '#a86800' }}>{`Cuti umum ${DOW[d.dow]} ${dm(d.iso)}: ${d.holiday}`}</div>
           ))}
         </div>
       </div>

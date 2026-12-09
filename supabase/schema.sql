@@ -604,3 +604,29 @@ create table if not exists whatsapp_reason_prompts (
   created_at           timestamptz not null default now()
 );
 alter table whatsapp_reason_prompts enable row level security;
+
+-- WhatsApp 对话进行到哪一步(例如员工按了「写原因」,下一条文字就是原因)。
+-- 只有服务器(service role)会读写;开启 RLS 且不给任何 policy = 浏览器完全碰不到。
+-- 30 分钟没回就当作过期(程序里判断)。
+create table if not exists whatsapp_sessions (
+  wa_id      text primary key,
+  kind       text not null check (kind in ('apply_reason', 'apply_date', 'admin_phone')),
+  data       jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+alter table whatsapp_sessions enable row level security;
+-- 负责人在 WhatsApp 改员工号码(admin_phone)
+alter table whatsapp_sessions drop constraint if exists whatsapp_sessions_kind_check;
+alter table whatsapp_sessions add constraint whatsapp_sessions_kind_check
+  check (kind in ('apply_reason', 'apply_date', 'admin_phone'));
+
+-- WhatsApp 发给员工的「请假表格」专属链接(不用登录,链接本身就代表是谁)。
+-- 30 分钟内有效,成功提交一次后就失效。只有服务器(service role)读写。
+create table if not exists whatsapp_apply_links (
+  token       text primary key,
+  employee_id uuid not null references employees(id) on delete cascade,
+  expires_at  timestamptz not null,
+  used_at     timestamptz,
+  created_at  timestamptz not null default now()
+);
+alter table whatsapp_apply_links enable row level security;

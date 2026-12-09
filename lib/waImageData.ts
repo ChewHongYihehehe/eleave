@@ -101,7 +101,7 @@ export async function loadWeek(startIso: string, todayIso: string): Promise<Week
   }
 
   const people = Array.from(byEmp.entries())
-    .map(([id, cells]) => ({ name: nameOf.get(id) ?? 'Staff', cells }))
+    .map(([id, cells]) => ({ name: nameOf.get(id) ?? 'Pekerja', cells }))
     .sort((x, y) => x.name.localeCompare(y.name))
 
   return {

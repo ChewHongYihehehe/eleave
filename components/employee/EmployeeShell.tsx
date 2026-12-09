@@ -80,10 +80,10 @@ export function TabPage({ tab, badge, children }: { tab: TabKey; badge?: number;
 }
 
 export function SubPage({
-  title, backHref, footer, right, children, hideBack,
-}: { title: string; backHref?: string; footer?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; hideBack?: boolean }) {
+  title, backHref, footer, right, children, hideBack, forceLang,
+}: { title: string; backHref?: string; footer?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; hideBack?: boolean; forceLang?: Lang }) {
   const router = useRouter()
-  const { lang, t } = useLang()
+  const { lang, t } = useLang(forceLang)
   return (
     <div translate="no" lang={lang === 'zh' ? 'zh-Hans' : lang === 'ms' ? 'ms' : 'en'} className="min-h-[100dvh] bg-app">
       <div className="mx-auto max-w-md">

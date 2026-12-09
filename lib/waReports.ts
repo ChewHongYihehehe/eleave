@@ -138,17 +138,17 @@ export function personDetailText(inputs: ReportInputs, empId: string): string | 
   const lines: string[] = [`👤 *${emp.full_name}*${emp.employee_no ? ` (#${emp.employee_no})` : ''}`, `📅 ${inputs.year}`, '']
 
   if (!yr) {
-    lines.push('Part-time / no leave balance.')
+    lines.push('Pekerja separuh masa / tiada baki cuti.')
   } else {
     lines.push(
-      '*Annual Leave / Cuti Tahunan*',
-      `Entitled: ${fmtNum(yr.alEntitled)}  ·  B/F: ${fmtNum(yr.bf)}`,
-      `Taken: ${fmtNum(yr.alApproved)}${yr.alPending > 0 ? `  ·  Pending: ${fmtNum(yr.alPending)}` : ''}`,
-      `*Balance: ${fmtNum(yr.alBalance)} days*`,
+      '*Cuti Tahunan*',
+      `Kelayakan: ${fmtNum(yr.alEntitled)}  ·  Dibawa: ${fmtNum(yr.bf)}`,
+      `Diambil: ${fmtNum(yr.alApproved)}${yr.alPending > 0 ? `  ·  Menunggu: ${fmtNum(yr.alPending)}` : ''}`,
+      `*Baki: ${fmtNum(yr.alBalance)} hari*`,
       '',
       `🏥 MC: ${fmtNum(yr.mcTaken)} / ${fmtNum(yr.mcEntitled)}`,
-      `💸 Unpaid: ${fmtNum(yr.unpaid)}`,
-      `👶 Maternity/Paternity: ${fmtNum(yr.other)}`
+      `💸 Tanpa gaji: ${fmtNum(yr.unpaid)}`,
+      `👶 Bersalin/Paterniti: ${fmtNum(yr.other)}`
     )
   }
 
@@ -157,12 +157,12 @@ export function personDetailText(inputs: ReportInputs, empId: string): string | 
     .sort((a, b) => b.start_date.localeCompare(a.start_date))
     .slice(0, 5)
   if (recent.length > 0) {
-    lines.push('', '*Recent / Terkini*')
+    lines.push('', '*Terkini*')
     for (const a of recent) {
-      const type = (LEAVE_TYPE_LABELS[a.leave_type] ?? a.leave_type).replace(/\s*\(.*\)$/, '')
+      const type = TYPE_SHORT[a.leave_type] ?? a.leave_type
       const range = a.start_date === a.end_date ? a.start_date : `${a.start_date} → ${a.end_date}`
       const st = a.status === 'pending' ? ' ⏳' : a.cancellation_status === 'requested' ? ' ↩️' : ''
-      lines.push(`• ${range} · ${type} · ${fmtNum(Number(a.total_days))}d${st}`)
+      lines.push(`• ${range} · ${type} · ${fmtNum(Number(a.total_days))} hari${st}`)
     }
   }
   return lines.join('\n')
@@ -183,11 +183,11 @@ export type PersonCard = {
 }
 
 const TYPE_SHORT: Record<string, string> = {
-  annual: 'Annual / Tahunan',
-  medical: 'MC / Sakit',
-  unpaid: 'Unpaid / Tanpa Gaji',
-  maternity: 'Maternity / Bersalin',
-  paternity: 'Paternity',
+  annual: 'Cuti Tahunan',
+  medical: 'Cuti Sakit (MC)',
+  unpaid: 'Tanpa Gaji',
+  maternity: 'Bersalin',
+  paternity: 'Paterniti',
 }
 
 export function personCard(inputs: ReportInputs, empId: string): PersonCard | null {
@@ -223,7 +223,7 @@ export function personCard(inputs: ReportInputs, empId: string): PersonCard | nu
 export function personCaption(c: PersonCard): string {
   const head = `👤 ${c.name}${c.no ? ` (#${c.no})` : ''}`
   if (!c.al) return `${head} · ${c.year}`
-  return `${head} · Baki cuti tahunan / AL balance: *${fmtNum(c.al.balance)} hari*`
+  return `${head} · Baki cuti tahunan: *${fmtNum(c.al.balance)} hari*`
 }
 
 /** 用名字找员工(不分大小写,部分符合就算) */

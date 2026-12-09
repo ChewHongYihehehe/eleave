@@ -68,12 +68,10 @@ const TITLE_KEY: Record<string, DictKey> = {
   '/work-hours': 'workHours',
   '/audit-log': 'auditLog',
   '/change-password': 'changePassword',
-  '/notifications': 'telegram',
 }
 // 这些页面是从"我的"点进去的,返回时回到"我的";其他全屏页面返回时回到"工作台"
 const PARENT: Record<string, string> = {
   '/change-password': '/me',
-  '/notifications': '/me',
 }
 
 export default function ManagerShell({
@@ -194,9 +192,6 @@ export default function ManagerShell({
             ))}
           </div>
           <button onClick={() => setHelpOpen(true)} title="使用指南 / Help" aria-label="使用指南" className="flex h-9 w-9 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-paper hover:text-ink"><svg width="19" height="19" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg></button>
-          <Link href="/notifications" title={t('telegram')} aria-label={t('telegram')} className="flex h-9 w-9 items-center justify-center rounded-md text-ink-soft transition-colors hover:bg-paper hover:text-ink">
-            <SvgIcon d={IC.bell} size={19} />
-          </Link>
           <span className="mx-2 h-5 w-px bg-line" />
           {user && (
             <div className="relative" ref={menuRef}>
@@ -216,9 +211,6 @@ export default function ManagerShell({
                   </div>
                   <button onClick={() => { setMenuOpen(false); router.push('/change-password') }} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-ink transition-colors hover:bg-paper">
                     <span className="text-ink-soft"><SvgIcon d={IC.key} size={17} /></span>{t('changePassword')}
-                  </button>
-                  <button onClick={() => { setMenuOpen(false); router.push('/notifications') }} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-ink transition-colors hover:bg-paper">
-                    <span className="text-ink-soft"><SvgIcon d={IC.bell} size={17} /></span>{t('telegram')}
                   </button>
                   <div className="my-1 border-t border-line" />
                   <button onClick={handleLogout} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-rust transition-colors hover:bg-rust-soft">

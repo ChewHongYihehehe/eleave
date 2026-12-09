@@ -46,8 +46,6 @@ export default function MobileMe() {
 
         <Card className="mt-3">
           <MenuRow icon={EI.key} tint="#1677FF" label={t('changePassword')} onClick={() => router.push('/change-password')} />
-          <div className="ml-[3.75rem] border-t border-gray-100" />
-          <MenuRow icon={EI.bell} tint="#722ED1" label={t('telegram')} onClick={() => router.push('/notifications')} />
         </Card>
 
         <Card className="mt-3">

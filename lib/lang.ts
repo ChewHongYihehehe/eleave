@@ -163,7 +163,7 @@ const en = {
   loginHint: 'First time? Ask your manager to set up your Staff ID and password.',
   loginSlogan: 'Leave requests and approvals, all in one place',
   loginPoint1: 'Request leave and track every approval step',
-  loginPoint2: 'Managers approve in one click, on web or Telegram',
+  loginPoint2: 'Managers approve in one click, on web or WhatsApp',
   loginPoint3: 'Balances and the team calendar stay up to date',
   statMonthLeave: 'Approved leave this month',
   statStaff: 'Active staff',
@@ -324,7 +324,7 @@ const ms: Record<keyof typeof en, string> = {
   loginHint: 'Kali pertama guna? Sila hubungi pengurus anda untuk mendapatkan No. Pekerja dan kata laluan.',
   loginSlogan: 'Permohonan dan kelulusan cuti, semuanya di satu tempat',
   loginPoint1: 'Mohon cuti dalam talian dan jejak setiap langkah kelulusan',
-  loginPoint2: 'Pengurus meluluskan dengan satu klik di web atau Telegram',
+  loginPoint2: 'Pengurus meluluskan dengan satu klik di web atau WhatsApp',
   loginPoint3: 'Baki cuti dan kalendar pasukan sentiasa dikemas kini',
   statMonthLeave: 'Cuti Diluluskan Bulan Ini',
   statStaff: 'Kakitangan Aktif',
@@ -487,7 +487,7 @@ const zh: Record<DictKey, string> = {
   loginHint: '第一次使用?请联系负责人为你开通工号和密码。',
   loginSlogan: '请假申请与审批,一个地方全搞定',
   loginPoint1: '在线申请请假,审批每一步都看得见',
-  loginPoint2: '负责人网页或 Telegram 一键审批',
+  loginPoint2: '负责人网页或 WhatsApp 一键审批',
   loginPoint3: '假期余额和团队日历实时更新',
   statMonthLeave: '本月请假',
   statStaff: '在职员工',
@@ -526,10 +526,12 @@ function readStored(): Lang | null {
   }
 }
 
-export function useLang() {
-  const [lang, setLangState] = useState<Lang>('zh')
+/** forced:固定用这个语言(不读也不写 localStorage),给 WhatsApp 申请页用 */
+export function useLang(forced?: Lang) {
+  const [lang, setLangState] = useState<Lang>(forced ?? 'zh')
 
   useEffect(() => {
+    if (forced) return
     const apply = () => {
       const s = readStored()
       if (s) setLangState(s)
@@ -537,13 +539,14 @@ export function useLang() {
     apply()
     window.addEventListener(EVENT, apply)
     return () => window.removeEventListener(EVENT, apply)
-  }, [])
+  }, [forced])
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l)
+    if (forced) return
     try { localStorage.setItem(KEY, l) } catch { /* ignore */ }
     window.dispatchEvent(new Event(EVENT))
-  }, [])
+  }, [forced])
 
   const t = useCallback((key: DictKey) => {
     const dict = DICT[lang] || DICT['zh']
