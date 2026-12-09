@@ -8,8 +8,8 @@ import { supabaseAdmin } from './supabaseAdmin'
 //   · 每一次打开 / 保存,服务器都会再确认这个人现在还是「启用中的负责人」
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type AdminKind = 'holidays' | 'staff' | 'hours' | 'week'
-export const ADMIN_KINDS: AdminKind[] = ['holidays', 'staff', 'hours', 'week']
+export type AdminKind = 'holidays' | 'staff' | 'hours' | 'week' | 'yearend'
+export const ADMIN_KINDS: AdminKind[] = ['holidays', 'staff', 'hours', 'week', 'yearend']
 
 const LINK_MINUTES = 30
 const appUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '')

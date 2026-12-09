@@ -5,6 +5,7 @@ import MobileReports from '@/components/manager/MobileReports'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabaseClient'
+import { attachYearCarry } from '@/lib/yearClose'
 import { DEFAULT_WORK_WEEK, type WorkWeek } from '@/lib/leaveRules'
 import { loadWorkWeek } from '@/lib/settings'
 import {
@@ -231,7 +232,7 @@ function DesktopReports(): React.ReactElement | null {
     const staffOnly = ((empRes.data || []) as ReportEmployee[]).filter(
       (e) => e && e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI'
     )
-    setEmployees(staffOnly)
+    setEmployees(await attachYearCarry(supabase, year, staffOnly))
     setApps((appRes.data || []) as ReportApp[])
     setHolidayDates((holRes.data || []).map((h) => h.holiday_date))
     setHours((hoursRes.data || []) as HoursRow[])

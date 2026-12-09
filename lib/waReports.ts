@@ -3,6 +3,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 import { normalizeWorkWeek, splitDaysByMonth, LEAVE_TYPE_LABELS, type WorkWeek } from './leaveRules'
 import { buildMonthReport, buildYearReport, type ReportApp, type ReportEmployee, type HoursRow } from './reportData'
 import { malaysiaToday } from './dateUtils'
+import { attachYearCarry } from './yearClose'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 给负责人在 WhatsApp 查报表用(余额图片、个人详情、每月 Excel)。
@@ -88,9 +89,10 @@ export async function loadReportInputs(year: number, opts: { includeManagers?: b
   ])
   if (empRes.error || appRes.error || holRes.error || hoursRes.error) throw new Error('could not load report data')
   // 和网站报表页一样:不列负责人
-  const employees = ((empRes.data || []) as ReportEmployee[]).filter(
+  const employees0 = ((empRes.data || []) as ReportEmployee[]).filter(
     (e) => e && (opts.includeManagers || (e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI'))
   )
+  const employees = await attachYearCarry(supabaseAdmin, year, employees0)
   return {
     year,
     employees,

@@ -31,6 +31,7 @@ export async function sendAdminMenu(to: string) {
     { id: 'm:adm_l:holidays', title: '📅 Cuti umum', description: 'Tambah, matikan atau padam' },
     { id: 'm:adm_l:hours', title: '⏱️ Jam sambilan', description: 'Jam sebulan pekerja separuh masa' },
     { id: 'm:adm_l:week', title: '🗓️ Hari bekerja', description: 'Hari penuh / separuh / cuti' },
+    { id: 'm:adm_l:yearend', title: '📦 Tutup tahun', description: 'Bawa baki cuti tahunan ke tahun baru' },
   ])
 }
 
@@ -39,8 +40,9 @@ const LINK_TEXT: Record<AdminKind, string> = {
   holidays: '📅 *Cuti umum*',
   hours: '⏱️ *Jam sambilan*',
   week: '🗓️ *Hari bekerja*',
+  yearend: '📦 *Tutup tahun*',
 }
-export const ADM_LINK_RE = /^m:adm_l:(staff|holidays|hours|week)$/
+export const ADM_LINK_RE = /^m:adm_l:(staff|holidays|hours|week|yearend)$/
 
 /** 发管理页面链接(只给老板;webhook 已检查,这里再确认一次) */
 export async function sendAdminLink(to: string, emp: WaEmployee, kind: AdminKind) {

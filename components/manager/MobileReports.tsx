@@ -5,6 +5,7 @@ import Link from 'next/link'
 import AuthStatus from '@/components/AuthStatus'
 import { BottomSheet, Card, EI, Icon, SubPage } from '@/components/employee/EmployeeShell'
 import { supabase } from '@/lib/supabaseClient'
+import { attachYearCarry } from '@/lib/yearClose'
 import { useEmployee } from '@/lib/useEmployee'
 import { DEFAULT_WORK_WEEK, type WorkWeek } from '@/lib/leaveRules'
 import { loadWorkWeek } from '@/lib/settings'
@@ -243,7 +244,10 @@ export default function MobileReports() {
         setLoading(false)
         return
       }
-      setEmployees(((empRes.data || []) as ReportEmployee[]).filter((e) => e && e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI'))
+      const staffOnly = ((empRes.data || []) as ReportEmployee[]).filter((e) => e && e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI')
+      const withCarry = await attachYearCarry(supabase, year, staffOnly)
+      if (cancelled) return
+      setEmployees(withCarry)
       setApps((appRes.data || []) as ReportApp[])
       setHolidayDates((holRes.data || []).map((h) => h.holiday_date))
       setHours((hoursRes.data || []) as HoursRow[])

@@ -630,3 +630,28 @@ create table if not exists whatsapp_apply_links (
   created_at  timestamptz not null default now()
 );
 alter table whatsapp_apply_links enable row level security;
+
+
+-- ============================================================================
+-- 年终结算(WhatsApp ⚙️ Tetapan › 📦 Tutup tahun)
+--   每人每年一行:当年的结转(carry_in)、额度、已用、余额、带去下一年的天数(carry_out)。
+--   employees.annual_leave_carry_forward 只代表「今年」的结转;往年报表用这里的 carry_in。
+--   只有服务器(service role)写;负责人可以读(网站报表页用)。
+-- ============================================================================
+create table if not exists leave_year_close (
+  employee_id uuid not null references employees(id) on delete cascade,
+  year        int  not null,
+  carry_in    numeric not null default 0,
+  entitled    numeric not null default 0,
+  taken       numeric not null default 0,
+  balance     numeric not null default 0,
+  carry_out   numeric not null default 0,
+  max_carry   numeric,
+  closed_by   uuid references employees(id) on delete set null,
+  closed_at   timestamptz not null default now(),
+  primary key (employee_id, year)
+);
+alter table leave_year_close enable row level security;
+drop policy if exists "managers can view year close" on leave_year_close;
+create policy "managers can view year close" on leave_year_close
+  for select using (is_manager());

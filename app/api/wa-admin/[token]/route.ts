@@ -4,6 +4,9 @@ import { verifyAdminLink, type AdminKind } from '@/lib/waAdminLink'
 import { recalcAnnualLeaveWith, loadWorkWeekWith } from '@/lib/recalcCore'
 import { normalizeWorkWeek } from '@/lib/leaveRules'
 import { createEmployee, updateEmployeeField } from '@/lib/employeeAdmin'
+import { loadReportInputs } from '@/lib/waReports'
+import { buildYearReport } from '@/lib/reportData'
+import { logAudit } from '@/lib/auditLog'
 import { malaysiaToday as myToday, toLocalDateStr } from '@/lib/dateUtils'
 
 const malaysiaToday = () => toLocalDateStr(myToday())
@@ -91,11 +94,56 @@ async function loadHours(year: number, month: number) {
   }))
 }
 
+
+// ─── 年终结算 ────────────────────────────────────────────────────────────────
+// 12 月:只能预览今年(还会有人请假);1 月起:结算去年,把余额带到今年。
+// 结转天数 = min(去年余额, 上限),不会是负数;每个人也可以手动改。
+
+const round1 = (n: number) => Math.round(n * 10) / 10
+
+async function loadCap(): Promise<number | null> {
+  const { data } = await supabaseAdmin.from('app_settings').select('value').eq('key', 'carry_forward_max').maybeSingle()
+  const v = data?.value
+  return typeof v === 'number' && v >= 0 ? v : null
+}
+
+async function loadYearEnd() {
+  const today = malaysiaToday()
+  const ty = Number(today.slice(0, 4))
+  const preview = today.slice(5, 7) === '12'
+  const year = preview ? ty : ty - 1
+  const cap = await loadCap()
+  const inputs = await loadReportInputs(year, { includeManagers: true })
+  const { data: closed, error: cErr } = await supabaseAdmin
+    .from('leave_year_close')
+    .select('employee_id, carry_in, carry_out, closed_at')
+    .eq('year', year)
+  const closedBy = new Map((closed ?? []).map((r) => [r.employee_id as string, r]))
+  // 还没结算时,employees 栏位里的结转就是「这一年」的
+  const employees = inputs.employees
+    .filter((e) => e.is_active && e.employment_type === 'full_time')
+    .map((e) => ({ ...e, bf_for_year: closedBy.has(e.id) ? Number(closedBy.get(e.id)!.carry_in) : Number(e.annual_leave_carry_forward) || 0 }))
+  const yr = buildYearReport({ ...inputs, employees })
+  const rows = yr.fullTime.map((r) => {
+    const balance = round1(r.alEntitled + r.bf - r.alApproved)
+    const suggested = round1(Math.max(0, cap == null ? balance : Math.min(balance, cap)))
+    const c = closedBy.get(r.emp.id)
+    return {
+      id: r.emp.id, name: r.emp.full_name, no: r.emp.employee_no,
+      entitled: round1(r.alEntitled), bf: round1(r.bf), taken: round1(r.alApproved), pending: round1(r.alPending),
+      balance, suggested, carry: c ? Number(c.carry_out) : suggested,
+    }
+  })
+  const closedAt = (closed ?? []).map((r) => r.closed_at as string).sort().pop() ?? null
+  return { year, canApply: !preview, cap, closedAt, tableMissing: !!cErr, rows }
+}
+
 async function payload(kind: AdminKind, req: NextRequest) {
   const today = malaysiaToday()
   if (kind === 'holidays') return { today, holidays: await loadHolidays() }
   if (kind === 'staff') return { today, staff: await loadStaff() }
   if (kind === 'week') return { today, workWeek: await loadWorkWeekWith(supabaseAdmin) }
+  if (kind === 'yearend') return { today, yearEnd: await loadYearEnd() }
   const sp = req.nextUrl.searchParams
   const year = Number(sp.get('year')) || Number(today.slice(0, 4))
   const month = Number(sp.get('month')) || Number(today.slice(5, 7))
@@ -193,6 +241,40 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     const { updated, error: rErr } = await recalcAnnualLeaveWith({ kind: 'from', fromDate: malaysiaToday() }, supabaseAdmin, ww)
     const note = rErr ? ` (Kiraan semula cuti gagal: ${rErr})` : updated > 0 ? ` ${updated} permohonan cuti tahunan akan datang dikira semula.` : ''
     return NextResponse.json({ ok: true, message: `Hari bekerja disimpan.${note}`, workWeek: ww })
+  }
+
+  // ── 年终结算 ──
+  if (a.kind === 'yearend' && action === 'close') {
+    const ye = await loadYearEnd()
+    if (ye.tableMissing) return err('Jadual rekod tutup tahun belum disediakan. Sila hubungi admin sistem.')
+    if (!ye.canApply) return err(`Tahun ${ye.year} hanya boleh ditutup mulai 1 Januari ${ye.year + 1}.`)
+    const capRaw = body.cap
+    const cap = capRaw === '' || capRaw == null ? null : Number(capRaw)
+    if (cap != null && (!Number.isFinite(cap) || cap < 0 || cap > 365)) return err('Had maksimum tidak sah.')
+    const given = (body.carry ?? {}) as Record<string, unknown>
+    await supabaseAdmin.from('app_settings').upsert({ key: 'carry_forward_max', value: cap, updated_at: new Date().toISOString() })
+    const failed: string[] = []
+    for (const r of ye.rows) {
+      const fallback = Math.max(0, cap == null ? r.balance : Math.min(r.balance, cap))
+      const v = given[r.id] === '' || given[r.id] == null ? fallback : Number(given[r.id])
+      if (!Number.isFinite(v) || v < 0 || v > 365) return err(`Jumlah dibawa untuk ${r.name} tidak sah.`)
+      const carryOut = round1(v)
+      const { error: e1 } = await supabaseAdmin.from('leave_year_close').upsert({
+        employee_id: r.id, year: ye.year, carry_in: r.bf, entitled: r.entitled, taken: r.taken,
+        balance: r.balance, carry_out: carryOut, max_carry: cap, closed_by: a.owner.id, closed_at: new Date().toISOString(),
+      })
+      if (e1) { failed.push(r.name); continue }
+      const { data: before } = await supabaseAdmin.from('employees').select('annual_leave_carry_forward').eq('id', r.id).maybeSingle()
+      const { error: e2 } = await supabaseAdmin.from('employees').update({ annual_leave_carry_forward: carryOut }).eq('id', r.id)
+      if (e2) { failed.push(r.name); continue }
+      await logAudit({
+        actorId: a.owner.id, action: 'employee.field_updated', targetEmployeeId: r.id,
+        details: { field: 'annual_leave_carry_forward', from: before?.annual_leave_carry_forward ?? null, to: carryOut, via: 'year_close', year: ye.year },
+      })
+    }
+    const fresh = await loadYearEnd()
+    if (failed.length) return NextResponse.json({ ok: false, error: `Tidak berjaya untuk: ${failed.join(', ')}. Yang lain sudah disimpan.`, yearEnd: fresh })
+    return NextResponse.json({ ok: true, message: `Tahun ${ye.year} ditutup. Baki dibawa ke ${ye.year + 1} untuk ${ye.rows.length} pekerja.`, yearEnd: fresh })
   }
 
   return err('Tindakan tidak sah.')

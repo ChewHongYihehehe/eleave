@@ -22,6 +22,8 @@ export type ReportEmployee = {
   is_active: boolean
   annual_leave_carry_forward: number
   annual_leave_entitlement_override?: number | null // 手动设定的年假额度(例如按比例计算),有的话优先于年资算出来的
+  /** 年终结算记录(leave_year_close)里这一年的结转;有的话优先用(看往年报表时才会有) */
+  bf_for_year?: number | null
   role?: string
 }
 
@@ -202,7 +204,7 @@ export function buildYearReport(input: {
       // getEntitlementForYear 只回传"基础额度"(已包含 override),结转由这里自己加。
       // 结转只有一个栏位、代表"今年"从去年带过来的,所以只在看今年时才计入。
       const alEntitled = getEntitlementForYear(emp, 'annual', year) ?? 0
-      const bf = year === thisYear ? Number(emp.annual_leave_carry_forward) || 0 : 0
+      const bf = emp.bf_for_year != null ? Number(emp.bf_for_year) : year === thisYear ? Number(emp.annual_leave_carry_forward) || 0 : 0
       const alTaken = taken('annual')
       const alApproved = taken('annual', 'approved')
       const alPending = taken('annual', 'pending')

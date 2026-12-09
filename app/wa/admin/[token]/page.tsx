@@ -9,7 +9,7 @@ import { Card, SubPage } from '@/components/employee/EmployeeShell'
 // 不用登录;链接 30 分钟内有效。只用马来文。
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Kind = 'holidays' | 'staff' | 'hours' | 'week'
+type Kind = 'holidays' | 'staff' | 'hours' | 'week' | 'yearend'
 type Holiday = { id: string; holiday_date: string; name: string; is_enabled: boolean; applies_to: 'all' | 'chinese' | 'malay' }
 type Staff = {
   id: string; employee_no: number | null; full_name: string; employment_type: 'full_time' | 'part_time'; role: 'staff' | 'manager'
@@ -21,9 +21,12 @@ type Data = {
   kind: Kind; name: string; today: string
   holidays?: Holiday[]; staff?: Staff[]; workWeek?: Record<number, number>
   year?: number; month?: number; hours?: HoursRow[]
+  yearEnd?: YearEnd
 }
+type YearEndRow = { id: string; name: string; no: number | null; entitled: number; bf: number; taken: number; pending: number; balance: number; suggested: number; carry: number }
+type YearEnd = { year: number; canApply: boolean; cap: number | null; closedAt: string | null; tableMissing: boolean; rows: YearEndRow[] }
 
-const TITLE: Record<Kind, string> = { holidays: 'Cuti umum', staff: 'Pekerja', hours: 'Jam sambilan', week: 'Hari bekerja' }
+const TITLE: Record<Kind, string> = { holidays: 'Cuti umum', staff: 'Pekerja', hours: 'Jam sambilan', week: 'Hari bekerja', yearend: 'Tutup tahun' }
 const BULAN = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
 const HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu']
 const APPLIES: Record<string, string> = { all: 'Semua', chinese: 'Kumpulan Cina', malay: 'Kumpulan Melayu' }
@@ -82,6 +85,7 @@ export default function WaAdminPage({ params }: { params: { token: string } }) {
       if (r.status === 410) { setFatal('Pautan ini telah tamat tempoh. Buka semula ⚙️ Tetapan di WhatsApp.'); return false }
       if (!r.ok) { setMsg({ ok: false, text: j.error || 'Gagal menyimpan. Sila cuba lagi.' }); return false }
       setData((d) => (d ? { ...d, ...j } : d))
+      if (j.ok === false) { setMsg({ ok: false, text: j.error || 'Sebahagian gagal.' }); return false }
       setMsg({ ok: true, text: j.message || 'Disimpan.' })
       return true
     } catch {
@@ -116,6 +120,7 @@ export default function WaAdminPage({ params }: { params: { token: string } }) {
       {data.kind === 'staff' && <StaffView data={data} busy={busy} act={act} />}
       {data.kind === 'hours' && <HoursView data={data} busy={busy} act={act} reload={load} />}
       {data.kind === 'week' && <WeekView data={data} busy={busy} act={act} />}
+      {data.kind === 'yearend' && data.yearEnd && <YearEndView ye={data.yearEnd} busy={busy} act={act} />}
       <div className="h-10" />
     </SubPage>
   )
@@ -446,6 +451,89 @@ function WeekView({ data, busy, act }: ViewProps) {
         <button disabled={busy} onClick={() => act({ action: 'save', workWeek: ww })} className={btn + ' w-full'}>Simpan</button>
       </div>
       <p className="mx-4 mt-2 text-xs text-gray-400">Menentukan hari mana dikira apabila memohon cuti tahunan. Selepas simpan, cuti tahunan yang belum tamat akan dikira semula; rekod lama tidak berubah.</p>
+    </>
+  )
+}
+
+// ─── 年终结算 ────────────────────────────────────────────────────────────────
+
+const n1 = (n: number) => String(Math.round(n * 10) / 10)
+
+function YearEndView({ ye, busy, act }: { ye: YearEnd; busy: boolean; act: ViewProps['act'] }) {
+  const [cap, setCap] = useState(ye.cap == null ? '' : String(ye.cap))
+  const [carry, setCarry] = useState<Record<string, string>>({})
+  const [touched, setTouched] = useState<Record<string, boolean>>({})
+  const [confirm, setConfirm] = useState(false)
+  useEffect(() => { setCarry(Object.fromEntries(ye.rows.map((r) => [r.id, n1(r.carry)]))); setTouched({}) }, [ye])
+
+  // 改上限时,没手动改过的人跟着重算
+  function changeCap(v: string) {
+    setCap(v)
+    const c = v === '' ? null : Number(v)
+    const sug = (r: YearEndRow) => n1(Math.max(0, c == null || !Number.isFinite(c) ? r.balance : Math.min(r.balance, c)))
+    setCarry((old) => Object.fromEntries(ye.rows.map((r) => [r.id, touched[r.id] ? old[r.id] : sug(r)])))
+  }
+
+  const pending = ye.rows.reduce((s, r) => s + r.pending, 0)
+  const next = ye.year + 1
+
+  if (ye.tableMissing) {
+    return <p className="mx-4 mt-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm text-[#F5222D]">Jadual rekod tutup tahun belum disediakan dalam pangkalan data.</p>
+  }
+
+  return (
+    <>
+      <div className="mx-4 mt-3 rounded-xl bg-white px-4 py-3 text-sm text-gray-600 shadow-sm">
+        {ye.canApply
+          ? <>Tutup tahun <b>{ye.year}</b>: baki cuti tahunan setiap pekerja dibawa ke <b>{next}</b>.</>
+          : <>Pratonton tahun <b>{ye.year}</b>. Boleh ditutup mulai <b>1 Jan {next}</b> (pekerja mungkin masih bercuti bulan ini).</>}
+        {ye.closedAt && <p className="mt-1 text-green-700">✓ Sudah ditutup pada {fmtDate(ye.closedAt.slice(0, 10))}. Boleh ubah dan simpan semula.</p>}
+        {pending > 0 && <p className="mt-1 text-[#a86800]">⚠️ Masih ada {n1(pending)} hari cuti menunggu kelulusan dalam {ye.year}. Sila luluskan / tolak dahulu.</p>}
+      </div>
+
+      <Card className="mt-3">
+        <Field label="Maksimum hari boleh dibawa" hint="Kosongkan jika tiada had. Contoh: 5 = paling banyak 5 hari dibawa ke tahun baru.">
+          <input inputMode="decimal" value={cap} onChange={(e) => changeCap(e.target.value)} placeholder="Tiada had" className={input} />
+        </Field>
+      </Card>
+
+      <Card className="mt-3">
+        <div className="flex border-b border-gray-100 px-4 py-2 text-xs font-semibold text-gray-500">
+          <span className="flex-1">Pekerja</span>
+          <span className="w-16 text-right">Baki {ye.year}</span>
+          <span className="w-24 text-right">Dibawa ke {next}</span>
+        </div>
+        {ye.rows.length === 0 && <p className="px-4 py-6 text-center text-sm text-gray-400">Tiada pekerja sepenuh masa yang aktif.</p>}
+        {ye.rows.map((r) => (
+          <div key={r.id} className="flex items-center gap-2 border-t border-gray-100 px-4 py-2.5 first:border-t-0">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] text-gray-900">{r.name}</p>
+              <p className="text-xs text-gray-400">Layak {n1(r.entitled)} + B/B {n1(r.bf)} − Diambil {n1(r.taken)}{r.pending > 0 ? ` · ${n1(r.pending)} menunggu` : ''}</p>
+            </div>
+            <span className={`w-16 text-right text-[15px] font-semibold ${r.balance < 0 ? 'text-[#F5222D]' : 'text-gray-900'}`}>{n1(r.balance)}</span>
+            <input
+              inputMode="decimal" value={carry[r.id] ?? ''}
+              onChange={(e) => { setCarry((c) => ({ ...c, [r.id]: e.target.value })); setTouched((t) => ({ ...t, [r.id]: true })) }}
+              className="w-24 rounded-lg border border-gray-200 px-2 py-2 text-right text-[15px] focus:border-brand focus:outline-none"
+            />
+          </div>
+        ))}
+      </Card>
+
+      <div className="mx-4 mt-3">
+        {!confirm
+          ? <button disabled={busy || !ye.canApply || ye.rows.length === 0} onClick={() => setConfirm(true)} className={btn + ' w-full'}>{ye.closedAt ? 'Simpan semula' : `Tutup tahun ${ye.year}`}</button>
+          : (
+            <div className="rounded-xl bg-white p-4 shadow-sm">
+              <p className="text-[15px] text-gray-800">Bawa baki ke {next} untuk {ye.rows.length} pekerja? Nilai &quot;dibawa&quot; akan menggantikan B/B {next} mereka.</p>
+              <div className="mt-3 flex gap-2">
+                <button className={btnGhost + ' flex-1'} disabled={busy} onClick={() => setConfirm(false)}>Batal</button>
+                <button className={btn + ' flex-1'} disabled={busy} onClick={async () => { await act({ action: 'close', cap, carry }); setConfirm(false) }}>Ya, simpan</button>
+              </div>
+            </div>
+          )}
+      </div>
+      <p className="mx-4 mt-2 text-xs text-gray-400">Baki = kelayakan + dibawa dari tahun lepas − cuti tahunan yang diluluskan. Rekod tahun {ye.year} disimpan supaya laporan tahun lama kekal betul.</p>
     </>
   )
 }
