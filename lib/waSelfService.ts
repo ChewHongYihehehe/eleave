@@ -3,10 +3,10 @@ import { appLink, fmtDays, fmtRange, notifyManagers, esc } from './telegram'
 import { LEAVE_TYPE_LABELS, normalizeWorkWeek } from './leaveRules'
 import { malaysiaToday, toLocalDateStr } from './dateUtils'
 import { submitLeave, LEAVE_TYPES, ACTOR_COLUMNS, type ActorEmployee } from './leaveSubmit'
-import { WA_TEMPLATES, waSendButtons, waSendFlow, waSendLinkButton, waSendList, waSendText } from './whatsapp'
+import { WA_TEMPLATES, waSendButtons, waSendFlow, waSendImage, waSendLinkButton, waSendList, waSendText } from './whatsapp'
 import { createApplyLink } from './waApplyLink'
 import { buildYearReport } from './reportData'
-import { fmtNum, loadReportInputs } from './waReports'
+import { fmtNum, loadReportInputs, personCard, signedReportUrl } from './waReports'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 在 WhatsApp 里自助:员工请假、查余额、看记录、取消;负责人看待审批、今天/本周谁请假。
@@ -457,6 +457,18 @@ export async function sendMyBalance(to: string, emp: WaEmployee) {
     await waSendText(to, 'No leave balance for your account (part-time). / Tiada baki cuti untuk akaun anda.')
     return
   }
+  // 首选:图片(和负责人看到的单人详情同一张),下面带按钮;失败才发文字
+  const card = personCard(inputs, emp.id)
+  if (card?.al) {
+    const ok = await waSendButtons(
+      to,
+      `📊 Baki cuti tahunan / Annual leave left: *${fmtNum(card.al.balance)} hari*\n🏥 MC baki / left: ${fmtNum(Math.max((card.mc?.entitled ?? 0) - (card.mc?.taken ?? 0), 0))} hari`,
+      [{ id: 'm:apply', title: 'Mohon cuti / Apply' }, { id: 'm:rec', title: 'Rekod / Records' }],
+      undefined,
+      signedReportUrl('person', { id: emp.id, year: String(year) })
+    )
+    if (ok) return
+  }
   const lines = [
     `📊 *My leave ${year} / Baki cuti saya*`,
     '',
@@ -483,6 +495,18 @@ export async function sendMyRecords(to: string, emp: WaEmployee) {
     await waSendText(to, 'You have no leave applications yet. Send *cuti* to apply. / Tiada permohonan lagi.')
     return
   }
+  const canCancelAny = apps.some((a) => cancelOption(a) !== null)
+  const imgButtons = canCancelAny
+    ? [{ id: 'm:cancel', title: 'Batal / Cancel' }, { id: 'm:apply', title: 'Mohon cuti / Apply' }]
+    : [{ id: 'm:apply', title: 'Mohon cuti / Apply' }, { id: 'm:bal', title: 'Baki / Balance' }]
+  const okImg = await waSendButtons(
+    to,
+    canCancelAny ? '📋 Rekod cuti anda. Mahu batal permohonan? / Your records. Need to cancel one?' : '📋 Rekod cuti anda / Your leave records',
+    imgButtons,
+    undefined,
+    signedReportUrl('records', { id: emp.id })
+  )
+  if (okImg) return
   const lines = ['📋 *My applications / Permohonan saya* (latest 10)', '']
   for (const a of apps) lines.push(`• ${appSummary(a)}\n   ${statusLabel(a)}`)
   const canCancel = apps.some((a) => cancelOption(a) !== null)
@@ -672,6 +696,11 @@ export async function sendWhoIsOff(to: string, range: 'today' | 'week') {
   }
   const s = toLocalDateStr(start)
   const e = toLocalDateStr(end)
+  // 本周:发周历图片;失败才退回文字
+  if (range === 'week') {
+    const ok = await waSendImage(to, signedReportUrl('week', { start: s }), `📅 Bercuti minggu ini / On leave this week (${fmtRange(s, e)})`)
+    if (ok) return
+  }
   const { data } = await supabaseAdmin
     .from('leave_applications')
     .select(APP_COLS)

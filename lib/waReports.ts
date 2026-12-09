@@ -14,7 +14,7 @@ import { malaysiaToday } from './dateUtils'
 
 const LINK_TTL_SECONDS = 60 * 60
 
-export type ReportKind = 'balance' | 'month' | 'person'
+export type ReportKind = 'balance' | 'month' | 'person' | 'records' | 'week'
 
 const appUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '')
 

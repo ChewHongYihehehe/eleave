@@ -135,12 +135,13 @@ export function waSendList(to: string, body: string, buttonText: string, rows: {
 }
 
 /** 发最多 3 个按钮的消息。对方按了之后,webhook 收到 interactive.button_reply.id */
-export function waSendButtons(to: string, body: string, buttons: { id: string; title: string }[], footer?: string): Promise<boolean> {
+export function waSendButtons(to: string, body: string, buttons: { id: string; title: string }[], footer?: string, headerImageUrl?: string): Promise<boolean> {
   return waPost({
     to,
     type: 'interactive',
     interactive: {
       type: 'button',
+      ...(headerImageUrl ? { header: { type: 'image', image: { link: headerImageUrl } } } : {}),
       body: { text: body.slice(0, 1024) },
       ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
       action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
