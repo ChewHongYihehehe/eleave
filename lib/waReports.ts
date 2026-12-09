@@ -14,6 +14,8 @@ import { malaysiaToday } from './dateUtils'
 
 const LINK_TTL_SECONDS = 60 * 60
 
+export type ReportKind = 'balance' | 'month' | 'person'
+
 const appUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '')
 
 function sign(payload: string): string {
@@ -22,7 +24,7 @@ function sign(payload: string): string {
 }
 
 /** 产生一条有签名、会过期的报表链接 */
-export function signedReportUrl(kind: 'balance' | 'month', params: Record<string, string> = {}): string {
+export function signedReportUrl(kind: ReportKind, params: Record<string, string> = {}): string {
   const exp = String(Math.floor(Date.now() / 1000) + LINK_TTL_SECONDS)
   const q = new URLSearchParams({ ...params, exp })
   const sig = sign(`${kind}?${q.toString()}`)
@@ -31,7 +33,7 @@ export function signedReportUrl(kind: 'balance' | 'month', params: Record<string
 }
 
 /** 检查链接签名;对的话回传参数(不含 exp/sig),否则 null */
-export function verifyReportUrl(kind: 'balance' | 'month', search: URLSearchParams): Record<string, string> | null {
+export function verifyReportUrl(kind: ReportKind, search: URLSearchParams): Record<string, string> | null {
   if (!process.env.WHATSAPP_APP_SECRET) return null
   const sig = search.get('sig') || ''
   const exp = Number(search.get('exp') || 0)
@@ -152,6 +154,64 @@ export function personDetailText(inputs: ReportInputs, empId: string): string | 
     }
   }
   return lines.join('\n')
+}
+
+// ─── 个人详情(图片版要的资料) ─────────────────────────────────────────────────
+
+export type PersonCard = {
+  name: string
+  no: number | null
+  year: number
+  partTime: boolean
+  al?: { entitled: number; bf: number; taken: number; pending: number; balance: number }
+  mc?: { taken: number; entitled: number }
+  unpaid?: number
+  other?: number
+  records: { start: string; end: string; type: string; days: number; half: string | null; status: 'approved' | 'pending' | 'cancel_req' }[]
+}
+
+const TYPE_SHORT: Record<string, string> = {
+  annual: 'Annual / Tahunan',
+  medical: 'MC / Sakit',
+  unpaid: 'Unpaid / Tanpa Gaji',
+  maternity: 'Maternity / Bersalin',
+  paternity: 'Paternity',
+}
+
+export function personCard(inputs: ReportInputs, empId: string): PersonCard | null {
+  const emp = inputs.employees.find((e) => e.id === empId)
+  if (!emp) return null
+  const yr = buildYearReport(inputs).fullTime.find((r) => r.emp.id === empId)
+  const records = inputs.apps
+    .filter((a) => a.employee_id === empId)
+    .sort((a, b) => b.start_date.localeCompare(a.start_date))
+    .map((a) => ({
+      start: a.start_date,
+      end: a.end_date,
+      type: TYPE_SHORT[a.leave_type] ?? a.leave_type,
+      days: Number(a.total_days),
+      half: a.is_half_day ? (a.half_day_period === 'pm' ? 'PM' : 'AM') : null,
+      status: (a.status === 'pending' ? 'pending' : a.cancellation_status === 'requested' ? 'cancel_req' : 'approved') as PersonCard['records'][number]['status'],
+    }))
+  if (!yr) return { name: emp.full_name, no: emp.employee_no, year: inputs.year, partTime: true, records }
+  return {
+    name: emp.full_name,
+    no: emp.employee_no,
+    year: inputs.year,
+    partTime: false,
+    al: { entitled: yr.alEntitled, bf: yr.bf, taken: yr.alApproved, pending: yr.alPending, balance: yr.alBalance },
+    mc: { taken: yr.mcTaken, entitled: yr.mcEntitled },
+    unpaid: yr.unpaid,
+    other: yr.other,
+    records,
+  }
+}
+
+/** 图片下面那一行字(通知预览 / 搜索聊天记录时看得到) */
+export function personCaption(c: PersonCard): string {
+  const head = `👤 ${c.name}${c.no ? ` (#${c.no})` : ''}`
+  if (!c.al) return `${head} · ${c.year}`
+  return `${head} · Baki cuti tahunan / AL balance: *${fmtNum(c.al.balance)} hari*`
 }
 
 /** 用名字找员工(不分大小写,部分符合就算) */

@@ -5,7 +5,7 @@ import { fmtDays, fmtRange } from '@/lib/telegram'
 import { applyDecisions, type DecisionAction } from '@/lib/leaveDecision'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
 import { waSendButtons, waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
-import { findEmployees, loadReportInputs, parseMonthArg, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
+import { findEmployees, loadReportInputs, parseMonthArg, personCard, personCaption, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
 import {
   findEmployeeByPhone, sendMenu, sendApplyForm, handleApplySubmit, sendMyBalance, sendMyRecords, sendCancelChoices,
   askCancelConfirm, doCancel, sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
@@ -271,7 +271,7 @@ async function handleReportCommand(from: string, text: string): Promise<boolean>
     if (found.length === 0) {
       await waSendText(from, `No staff found for "${who}". Try part of the name, e.g. "余额 Ali", or the staff no., e.g. "余额 #12".`)
     } else if (found.length === 1) {
-      await waSendText(from, personDetailText(inputs, found[0].id) ?? 'Not found.')
+      await sendPersonDetail(from, found[0].id)
     } else {
       await waSendList(
         from,
@@ -304,8 +304,16 @@ async function handleReportCommand(from: string, text: string): Promise<boolean>
 }
 
 async function sendPersonDetail(to: string, empId: string) {
-  const inputs = await loadReportInputs(currentYearMonth().year)
-  await waSendText(to, personDetailText(inputs, empId) ?? 'Staff not found.')
+  const { year } = currentYearMonth()
+  const inputs = await loadReportInputs(year, { includeManagers: true })
+  const card = personCard(inputs, empId)
+  if (!card) {
+    await waSendText(to, 'Staff not found. / Pekerja tidak dijumpai.')
+    return
+  }
+  // 先发图片;图片失败就退回文字版
+  const ok = await waSendImage(to, signedReportUrl('person', { id: empId, year: String(year) }), personCaption(card))
+  if (!ok) await waSendText(to, personDetailText(inputs, empId) ?? 'Staff not found.')
 }
 
 function summary(app: { leave_type: string; start_date: string; end_date: string; total_days: number; is_half_day: boolean; half_day_period: string | null }) {
