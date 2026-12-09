@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { fmtDays, fmtRange } from '@/lib/telegram'
 import { applyDecisions, type DecisionAction } from '@/lib/leaveDecision'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
+import { handleMcMedia, attachMcFromChat, cancelMcFromChat, MC_PICK_RE, MC_CANCEL_RE } from '@/lib/waMc'
 import { waSendButtons, waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
 import { findEmployees, undecidedInMonth, loadReportInputs, parseMonthArg, personCard, personCaption, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
 import {
@@ -127,6 +128,9 @@ async function handleMessage(msg: any) {
     return handleApplySubmit(from, emp, String(msg?.interactive?.nfm_reply?.response_json ?? ''))
   }
 
+  // 员工直接发 MC 照片 / PDF
+  if (msg?.type === 'image' || msg?.type === 'document') return handleMcMedia(from, emp, msg)
+
   // 按钮(模板快速回复 type 'button';互动按钮 button_reply)和选单(list_reply)一起处理
   const choice: string | undefined =
     msg?.type === 'button'
@@ -174,11 +178,21 @@ async function handleMessage(msg: any) {
     ap = APPLY_OK_RE.exec(choice)
     if (ap) return submitFromChat(from, emp, ap[1], ap[2], ap[3], ap[4], decodeReason(ap[5]))
 
+    // 补交 MC
+    const mcp = MC_PICK_RE.exec(choice)
+    if (mcp) return attachMcFromChat(from, emp, mcp[1], mcp[2])
+    const mcx = MC_CANCEL_RE.exec(choice)
+    if (mcx) return cancelMcFromChat(from, emp, mcx[1])
+
     // 主选单
     if (choice === 'm:apply') return sendApplyForm(from, emp)
     if (choice === 'm:bal') return sendMyBalance(from, emp)
     if (choice === 'm:rec') return sendMyRecords(from, emp)
     if (choice === 'm:cancel') return sendCancelChoices(from, emp)
+    if (choice === 'm:mc') {
+      await waSendText(from, '📎 Hantar gambar MC (atau PDF) terus di sini. Saya akan tanya untuk cuti sakit yang mana.\n\nJust send the MC photo (or PDF) here. I will ask which sick leave it is for.')
+      return
+    }
     if (manager) {
       if (choice === 'm:pending') return sendPending(from, emp)
       if (choice === 'm:today') return sendWhoIsOff(from, 'today')

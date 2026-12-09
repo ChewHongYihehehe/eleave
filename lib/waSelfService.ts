@@ -73,14 +73,13 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
     { id: 'm:bal', title: '📊 My balance', description: 'Baki cuti saya · 我的余额' },
     { id: 'm:rec', title: '📋 My applications', description: 'Rekod saya · 我的记录' },
     { id: 'm:cancel', title: '❌ Cancel leave', description: 'Batal cuti · 取消请假' },
+    { id: 'm:mc', title: '📎 Send MC', description: 'Hantar MC · 补交 MC' },
   ]
   if (isManager) {
     rows.push(
       { id: 'm:pending', title: '⏳ Waiting for me', description: 'Menunggu kelulusan · 待审批' },
-      { id: 'm:today', title: '📅 On leave today', description: 'Bercuti hari ini · 今天谁请假' },
       { id: 'm:week', title: '🗓️ On leave this week', description: 'Minggu ini · 本周谁请假' },
-      { id: 'm:allbal', title: '👥 All staff balance', description: 'Baki semua (gambar) · 全员余额' },
-      { id: 'm:staff', title: '🔎 One staff member', description: 'Seorang pekerja · 查某个员工' },
+      { id: 'm:allbal', title: '👥 Staff balance', description: 'Baki pekerja · 员工余额' },
       { id: 'm:report', title: '📄 Monthly report', description: 'Laporan Excel · 月报' }
     )
   }

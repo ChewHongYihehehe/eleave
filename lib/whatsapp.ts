@@ -242,3 +242,31 @@ export async function waNotifyManagers(notice: WaManagerNotice, excludeEmployeeI
     return 0
   }
 }
+
+/**
+ * 下载对方发来的图片 / 文件(先用 media id 拿到临时网址,再带 token 下载)。
+ * 超过 maxBytes 或失败就回 null。
+ */
+export async function waDownloadMedia(
+  mediaId: string,
+  maxBytes = 5 * 1024 * 1024
+): Promise<{ data: Buffer; mime: string } | { error: 'too_big' | 'failed' }> {
+  if (!whatsappEnabled() || !mediaId) return { error: 'failed' }
+  try {
+    const meta = await fetch(`https://graph.facebook.com/${API_VERSION}/${encodeURIComponent(mediaId)}`, {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    })
+    if (!meta.ok) return { error: 'failed' }
+    const info = (await meta.json()) as { url?: string; mime_type?: string; file_size?: number }
+    if (!info.url) return { error: 'failed' }
+    if (info.file_size && info.file_size > maxBytes) return { error: 'too_big' }
+    const res = await fetch(info.url, { headers: { Authorization: `Bearer ${TOKEN}` } })
+    if (!res.ok) return { error: 'failed' }
+    const data = Buffer.from(await res.arrayBuffer())
+    if (data.length > maxBytes) return { error: 'too_big' }
+    return { data, mime: info.mime_type || res.headers.get('content-type') || 'application/octet-stream' }
+  } catch (err) {
+    console.error('[whatsapp] download media error', err)
+    return { error: 'failed' }
+  }
+}
