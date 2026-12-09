@@ -5,7 +5,7 @@ import { fmtDays, fmtRange } from '@/lib/telegram'
 import { applyDecisions, type DecisionAction } from '@/lib/leaveDecision'
 import { LEAVE_TYPE_LABELS } from '@/lib/leaveRules'
 import { waSendButtons, waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
-import { findEmployees, loadReportInputs, parseMonthArg, personCard, personCaption, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
+import { findEmployees, undecidedInMonth, loadReportInputs, parseMonthArg, personCard, personCaption, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
 import {
   findEmployeeByPhone, sendMenu, sendApplyForm, handleApplySubmit, sendMyBalance, sendMyRecords, sendCancelChoices,
   askCancelConfirm, doCancel, sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
@@ -191,6 +191,8 @@ async function handleMessage(msg: any) {
       if (choice.startsWith('bal:')) return sendPersonDetail(from, choice.slice(4))
       const rp = REPORT_RE.exec(choice)
       if (rp) { await handleReportCommand(from, `月报 ${rp[1]}-${rp[2]}`); return }
+      const rf = REPORT_FORCE_RE.exec(choice)
+      if (rf) { await handleReportCommand(from, `月报 ${rf[1]}-${rf[2]}`, true); return }
     }
   }
 
@@ -237,9 +239,11 @@ async function handleMessage(msg: any) {
 
 // ─── 报表指令(只给负责人) ─────────────────────────────────────────────────────
 const BALANCE_RE = /^(余额|餘額|baki|balance|bal)(?:\s+(.+))?$/i
+const REPORT_FORCE_RE = /^repf:(\d{4})-(\d{2})$/
+const MONTH_NAMES = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
 const MONTH_RE = /^(月报|月報|报表|laporan|report)(?:\s+(.+))?$/i
 
-async function handleReportCommand(from: string, text: string): Promise<boolean> {
+async function handleReportCommand(from: string, text: string, force = false): Promise<boolean> {
   const t = text.trim().replace(/\s+/g, ' ')
   let m = BALANCE_RE.exec(t)
   if (m) {
@@ -291,13 +295,32 @@ async function handleReportCommand(from: string, text: string): Promise<boolean>
       return true
     }
     const mm = String(ym.month).padStart(2, '0')
+    // 这个月还有没定案的申请:先提醒,不要在负责人不知道的情况下发出去
+    if (!force) {
+      const u = await undecidedInMonth(ym.year, ym.month)
+      if (u.pending + u.cancels > 0) {
+        const parts = [
+          u.pending ? `${u.pending} permohonan menunggu kelulusan / pending approval` : '',
+          u.cancels ? `${u.cancels} permohonan batal / cancellation request${u.cancels > 1 ? 's' : ''}` : '',
+        ].filter(Boolean)
+        await waSendButtons(
+          from,
+          `⚠️ ${MONTH_NAMES[ym.month - 1]} ${ym.year} masih ada:\n• ${parts.join('\n• ')}\n\nLaporan hanya mengira cuti yang sudah diluluskan. Selesaikan dahulu?\nThe report only counts approved leave. Handle these first?`,
+          [
+            { id: 'm:pending', title: '✅ Semak dahulu' },
+            { id: `repf:${ym.year}-${mm}`, title: '📄 Hantar laporan' },
+          ]
+        )
+        return true
+      }
+    }
     const ok = await waSendDocument(
       from,
       signedReportUrl('month', { year: String(ym.year), month: String(ym.month) }),
       `Leave-Report-${ym.year}-${mm}.xlsx`,
-      `📄 Leave report ${ym.year}-${mm}\nSheets: Summary · Annual leave by month · Details`
+      `📄 Laporan cuti / Leave report ${ym.year}-${mm}\nCuti yang diluluskan sahaja · Approved leave only\nSummary · Annual Leave · Details`
     )
-    if (!ok) await waSendText(from, '⚠️ Could not create the report right now. Please try again or use the website.')
+    if (!ok) await waSendText(from, '⚠️ Laporan tidak dapat dibuat sekarang. Sila cuba lagi. / Could not create the report, please try again.')
     return true
   }
   return false

@@ -57,6 +57,17 @@ export type ReportInputs = {
   hours: HoursRow[]
   holidayDates: string[]
   workWeek: WorkWeek
+  /** 全部员工(含负责人)的名字,给「谁批的」用 */
+  allNames?: Record<string, string>
+}
+
+/** 报表用的申请(多了几栏给 Excel 明细用) */
+export type ReportAppFull = ReportApp & {
+  reason?: string | null
+  created_at?: string | null
+  approved_by?: string | null
+  approved_at?: string | null
+  mc_attachment_path?: string | null
 }
 
 export async function loadReportInputs(year: number, opts: { includeManagers?: boolean } = {}): Promise<ReportInputs> {
@@ -67,7 +78,7 @@ export async function loadReportInputs(year: number, opts: { includeManagers?: b
       .order('employee_no', { ascending: true }),
     supabaseAdmin
       .from('leave_applications')
-      .select('id, employee_id, leave_type, start_date, end_date, is_half_day, half_day_period, total_days, status, cancellation_status, remarks')
+      .select('id, employee_id, leave_type, start_date, end_date, is_half_day, half_day_period, total_days, status, cancellation_status, remarks, reason, created_at, approved_by, approved_at, mc_attachment_path')
       .in('status', ['approved', 'pending'])
       .lte('start_date', `${year}-12-31`)
       .gte('end_date', `${year}-01-01`),
@@ -87,6 +98,7 @@ export async function loadReportInputs(year: number, opts: { includeManagers?: b
     hours: (hoursRes.data || []) as HoursRow[],
     holidayDates: (holRes.data || []).map((h: { holiday_date: string }) => h.holiday_date),
     workWeek: normalizeWorkWeek(wwRes.data?.value),
+    allNames: Object.fromEntries(((empRes.data || []) as ReportEmployee[]).map((e) => [e.id, e.full_name])),
   }
 }
 
@@ -248,125 +260,207 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 export async function buildMonthWorkbook(inputs: ReportInputs, month: number): Promise<Buffer> {
   const ExcelJS = (await import('exceljs')).default
-  const { year, apps, holidayDates, workWeek } = inputs
-  const mr = buildMonthReport({ ...inputs, month })
-  const yr = buildYearReport(inputs)
+  type WS = import('exceljs').Worksheet
+  const { year, holidayDates, workWeek } = inputs
+  // Excel 只放「已批准」的假;待审批的在 WhatsApp 发报表前先提醒负责人
+  const apps = (inputs.apps as ReportAppFull[]).filter((a) => a.status === 'approved')
+  const mr = buildMonthReport({ ...inputs, apps, month })
+  const yr = buildYearReport({ ...inputs, apps })
   const yearByEmp = new Map(yr.fullTime.map((r) => [r.emp.id, r]))
+  const names = inputs.allNames || {}
   const label = `${MONTHS[month - 1]} ${year}`
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const asAt = `${lastDay} ${MONTHS[month - 1]} ${year}`
+  const upTo = month === 1 ? 'Jan' : `Jan–${MONTHS[month - 1]}`
+  const generated = new Date().toLocaleString('en-GB', {
+    timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+
+  // 每人每月已批准的天数(跨月的假按工作日分摊),用来算「截至月底」的已用 / 余额
+  const perMonth = new Map<string, Record<string, Record<number, number>>>() // emp → type → month → days
+  for (const a of apps) {
+    for (const [ym, v] of Object.entries(splitDaysByMonth(a, holidayDates, workWeek))) {
+      if (!ym.startsWith(`${year}-`)) continue
+      const m = Number(ym.slice(5, 7))
+      const byType = perMonth.get(a.employee_id) || {}
+      byType[a.leave_type] = byType[a.leave_type] || {}
+      byType[a.leave_type][m] = (byType[a.leave_type][m] || 0) + v
+      perMonth.set(a.employee_id, byType)
+    }
+  }
+  const takenTo = (empId: string, type: string, m: number) => {
+    const t = perMonth.get(empId)?.[type] || {}
+    let sum = 0
+    for (let i = 1; i <= m; i++) sum += t[i] || 0
+    return Math.round(sum * 10) / 10
+  }
+
+  const toDate = (iso?: string | null) => {
+    if (!iso) return null
+    const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
+    return new Date(Date.UTC(y, m - 1, d))
+  }
+  const DATE_FMT = 'dd/mm/yyyy'
+  const thin = { style: 'thin' as const, color: { argb: 'FFD9E1EA' } }
 
   const wb = new ExcelJS.Workbook()
   wb.creator = 'E-Leave'
   wb.created = new Date()
 
-  const headerStyle = (ws: import('exceljs').Worksheet, row = 1) => {
-    const r = ws.getRow(row)
-    r.font = { bold: true, color: { argb: 'FFFFFFFF' } }
-    r.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B6BCB' } }
-    r.alignment = { vertical: 'middle', wrapText: true }
-    r.height = 30
+  /** 标题(第 1–2 行)+ 表头(第 4 行),冻结表头、筛选、横向打印、一页宽、每页重复表头 */
+  const setup = (ws: WS, title: string, cols: { header: string; key: string; width: number; date?: boolean; num?: boolean }[]) => {
+    ws.columns = cols.map((c) => ({ key: c.key, width: c.width, style: c.date ? { numFmt: DATE_FMT } : c.num ? { numFmt: '0.##' } : {} }))
+    ws.getCell('A1').value = `Pure Water House · ${title}`
+    ws.getCell('A1').font = { bold: true, size: 14 }
+    ws.getCell('A2').value = `Approved leave only · Generated ${generated} (MYT) by E-Leave`
+    ws.getCell('A2').font = { italic: true, size: 9, color: { argb: 'FF64748B' } }
+    const h = ws.getRow(4)
+    cols.forEach((c, i) => { h.getCell(i + 1).value = c.header })
+    h.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    h.alignment = { vertical: 'middle', wrapText: true }
+    h.height = 46
+    cols.forEach((_, i) => { h.getCell(i + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B6BCB' } } })
+    ws.views = [{ state: 'frozen', ySplit: 4, xSplit: 2 }]
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } }
+    ws.pageSetup = {
+      orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+      printTitlesRow: '4:4', margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+    }
+    ws.headerFooter = { oddFooter: '&LPure Water House · E-Leave&RPage &P of &N' }
+  }
+  const border = (ws: WS, from: number, ncols: number) => {
+    for (let r = from; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r)
+      for (let c = 1; c <= ncols; c++) row.getCell(c).border = { top: thin, bottom: thin, left: thin, right: thin }
+    }
   }
 
   // 1) 本月总表
-  const s1 = wb.addWorksheet(`Summary ${MONTHS[month - 1]}`, { views: [{ state: 'frozen', ySplit: 1, xSplit: 2 }] })
-  s1.columns = [
+  const s1 = wb.addWorksheet(`Summary ${MONTHS[month - 1]}`)
+  const c1 = [
     { header: 'No', key: 'no', width: 6 },
-    { header: 'Name', key: 'name', width: 34 },
-    { header: `AL taken (${label})`, key: 'al', width: 12 },
-    { header: `MC (${label})`, key: 'mc', width: 10 },
-    { header: `Unpaid (${label})`, key: 'unpaid', width: 11 },
-    { header: `Mat/Pat (${label})`, key: 'other', width: 11 },
-    { header: `AL entitled ${year}`, key: 'ent', width: 11 },
-    { header: 'B/F', key: 'bf', width: 7 },
-    { header: `AL taken ${year} (approved)`, key: 'ytd', width: 13 },
-    { header: 'AL pending', key: 'pend', width: 10 },
-    { header: 'AL balance', key: 'bal', width: 10 },
-    { header: `MC taken ${year}`, key: 'mcy', width: 10 },
-    { header: 'MC entitled', key: 'mce', width: 10 },
+    { header: 'Name', key: 'name', width: 32 },
+    { header: `AL taken\n${label}`, key: 'al', width: 11, num: true },
+    { header: `MC\n${label}`, key: 'mc', width: 10, num: true },
+    { header: `Unpaid\n${label}`, key: 'unpaid', width: 10, num: true },
+    { header: `Mat/Pat\n${label}`, key: 'other', width: 10, num: true },
+    { header: `AL entitled\n${year}`, key: 'ent', width: 11, num: true },
+    { header: 'B/F', key: 'bf', width: 7, num: true },
+    { header: `AL taken\n${upTo}`, key: 'ytd', width: 11, num: true },
+    { header: `AL balance\nas at ${asAt}`, key: 'bal', width: 14, num: true },
+    { header: `MC taken\n${upTo}`, key: 'mcy', width: 11, num: true },
+    { header: 'MC entitled', key: 'mce', width: 10, num: true },
+    { header: 'Note', key: 'note', width: 24 },
   ]
-  headerStyle(s1)
+  setup(s1, `Leave Report ${label}`, c1)
   for (const r of mr.fullTime) {
     const y = yearByEmp.get(r.emp.id)
+    const ytd = takenTo(r.emp.id, 'annual', month)
+    const bal = y ? Math.round((y.alEntitled + y.bf - ytd) * 10) / 10 : null
     const row = s1.addRow({
       no: r.emp.employee_no ?? '',
       name: r.emp.full_name + (r.emp.is_active ? '' : ' (inactive)'),
       al: r.annual, mc: r.medical, unpaid: r.unpaid, other: r.other,
-      ent: y?.alEntitled ?? '', bf: y?.bf ?? '', ytd: y?.alApproved ?? '', pend: y?.alPending ?? '',
-      bal: y?.alBalance ?? '', mcy: y?.mcTaken ?? '', mce: y?.mcEntitled ?? '',
+      ent: y?.alEntitled ?? '', bf: y?.bf ?? '', ytd: y ? ytd : '', bal: bal ?? '',
+      mcy: y ? takenTo(r.emp.id, 'medical', month) : '', mce: y?.mcEntitled ?? '',
+      note: r.cancellationRequested ? 'Cancellation requested' : '',
     })
-    if (y && y.alBalance <= 2) row.getCell('bal').font = { bold: true, color: { argb: 'FFC62828' } }
+    if (bal != null && bal <= 2) row.getCell('bal').font = { bold: true, color: { argb: 'FFC62828' } }
+    if (r.unpaid > 0) row.getCell('unpaid').font = { bold: true, color: { argb: 'FFB45309' } }
   }
   const tot = s1.addRow({ name: 'TOTAL', al: mr.totals.annual, mc: mr.totals.medical, unpaid: mr.totals.unpaid, other: mr.totals.other })
   tot.font = { bold: true }
-  if (mr.pendingCount > 0) s1.addRow({ name: `Note: ${mr.pendingCount} application(s) this month still pending, not counted above.` })
+  border(s1, 5, c1.length)
+  s1.addRow({})
+  s1.addRow({ name: `AL balance = entitled + B/F − AL taken from 1 Jan to ${asAt}. Weekends and public holidays are not counted.` }).font = { size: 9, color: { argb: 'FF64748B' } }
 
-  // 2) 全年年假(每月)
-  const s2 = wb.addWorksheet(`Annual Leave ${year}`, { views: [{ state: 'frozen', ySplit: 1, xSplit: 2 }] })
-  s2.columns = [
+  // 2) 全年年假(每月,到本月为止)
+  const s2 = wb.addWorksheet(`Annual Leave ${year}`)
+  const months = MONTHS.slice(0, month)
+  const c2 = [
     { header: 'No', key: 'no', width: 6 },
-    { header: 'Name', key: 'name', width: 34 },
-    ...MONTHS.map((m, i) => ({ header: m, key: `m${i + 1}`, width: 7 })),
-    { header: 'Total', key: 'total', width: 8 },
-    { header: 'Entitled + B/F', key: 'ent', width: 12 },
-    { header: 'Balance', key: 'bal', width: 9 },
+    { header: 'Name', key: 'name', width: 32 },
+    ...months.map((m, i) => ({ header: m, key: `m${i + 1}`, width: 7, num: true })),
+    { header: `Total\n${upTo}`, key: 'total', width: 10, num: true },
+    { header: 'Entitled + B/F', key: 'ent', width: 12, num: true },
+    { header: `Balance\nas at ${asAt}`, key: 'bal', width: 14, num: true },
   ]
-  headerStyle(s2)
-  const approvedAnnual = apps.filter((a) => a.status === 'approved' && a.leave_type === 'annual')
+  setup(s2, `Annual Leave ${year} by month (up to ${label})`, c2)
   for (const r of yr.fullTime) {
+    const t = perMonth.get(r.emp.id)?.annual || {}
     const per: Record<string, number> = {}
-    for (const a of approvedAnnual.filter((x) => x.employee_id === r.emp.id)) {
-      const split = splitDaysByMonth(a, holidayDates, workWeek)
-      for (const [k, v] of Object.entries(split)) {
-        if (k.startsWith(`${year}-`)) per[`m${Number(k.slice(5, 7))}`] = (per[`m${Number(k.slice(5, 7))}`] || 0) + v
-      }
-    }
-    const total = Object.values(per).reduce((s, v) => s + v, 0)
-    const row = s2.addRow({
-      no: r.emp.employee_no ?? '', name: r.emp.full_name, ...per, total,
-      ent: r.alEntitled + r.bf, bal: r.alBalance,
-    })
-    if (r.alBalance <= 2) row.getCell('bal').font = { bold: true, color: { argb: 'FFC62828' } }
+    for (let i = 1; i <= month; i++) if (t[i]) per[`m${i}`] = Math.round(t[i] * 10) / 10
+    const total = takenTo(r.emp.id, 'annual', month)
+    const bal = Math.round((r.alEntitled + r.bf - total) * 10) / 10
+    const row = s2.addRow({ no: r.emp.employee_no ?? '', name: r.emp.full_name, ...per, total, ent: r.alEntitled + r.bf, bal })
+    if (bal <= 2) row.getCell('bal').font = { bold: true, color: { argb: 'FFC62828' } }
   }
+  border(s2, 5, c2.length)
 
   // 3) 本月明细
-  const s3 = wb.addWorksheet(`Details ${MONTHS[month - 1]}`, { views: [{ state: 'frozen', ySplit: 1 }] })
-  s3.columns = [
+  const s3 = wb.addWorksheet(`Details ${MONTHS[month - 1]}`)
+  const c3 = [
     { header: 'No', key: 'no', width: 6 },
-    { header: 'Name', key: 'name', width: 30 },
-    { header: 'Leave type', key: 'type', width: 22 },
-    { header: 'From', key: 'from', width: 12 },
-    { header: 'To', key: 'to', width: 12 },
+    { header: 'Name', key: 'name', width: 28 },
+    { header: 'Leave type', key: 'type', width: 20 },
+    { header: 'From', key: 'from', width: 12, date: true },
+    { header: 'To', key: 'to', width: 12, date: true },
     { header: 'Half day', key: 'half', width: 9 },
-    { header: `Days in ${label}`, key: 'days', width: 11 },
-    { header: 'Total days', key: 'total', width: 10 },
-    { header: 'Note', key: 'note', width: 26 },
+    { header: `Days in\n${label}`, key: 'days', width: 10, num: true },
+    { header: 'Total days', key: 'total', width: 9, num: true },
+    { header: 'MC slip', key: 'mcslip', width: 10 },
+    { header: 'Reason', key: 'reason', width: 30 },
+    { header: 'Applied on', key: 'applied', width: 12, date: true },
+    { header: 'Approved by', key: 'by', width: 20 },
+    { header: 'Approved on', key: 'on', width: 12, date: true },
+    { header: 'Note', key: 'note', width: 22 },
   ]
-  headerStyle(s3)
-  const lines = mr.fullTime.flatMap((r) => r.lines.map((l) => ({ r, l })))
-  lines.sort((a, b) => a.l.app.start_date.localeCompare(b.l.app.start_date))
-  for (const { r, l } of lines) {
-    s3.addRow({
+  setup(s3, `Leave Details ${label}`, c3)
+  const lines = mr.fullTime.flatMap((r) => r.lines.map((l) => ({ r, a: l.app as ReportAppFull, days: l.days })))
+  lines.sort((x, y) => x.a.start_date.localeCompare(y.a.start_date) || x.r.emp.full_name.localeCompare(y.r.emp.full_name))
+  for (const { r, a, days } of lines) {
+    const isMc = a.leave_type === 'medical'
+    const row = s3.addRow({
       no: r.emp.employee_no ?? '', name: r.emp.full_name,
-      type: LEAVE_TYPE_LABELS[l.app.leave_type] ?? l.app.leave_type,
-      from: l.app.start_date, to: l.app.end_date,
-      half: l.app.is_half_day ? (l.app.half_day_period || 'yes') : '',
-      days: l.days, total: Number(l.app.total_days),
-      note: l.app.cancellation_status === 'requested' ? 'Cancellation requested' : '',
+      type: LEAVE_TYPE_LABELS[a.leave_type] ?? a.leave_type,
+      from: toDate(a.start_date), to: toDate(a.end_date),
+      half: a.is_half_day ? (a.half_day_period === 'pm' ? 'PM' : 'AM') : '',
+      days, total: Number(a.total_days),
+      mcslip: isMc ? (a.mc_attachment_path ? 'Yes' : 'MISSING') : '',
+      reason: a.reason || '',
+      applied: toDate(a.created_at), by: a.approved_by ? names[a.approved_by] ?? '' : '', on: toDate(a.approved_at),
+      note: a.cancellation_status === 'requested' ? 'Cancellation requested' : '',
     })
+    row.getCell('reason').alignment = { wrapText: true, vertical: 'top' }
+    if (isMc && !a.mc_attachment_path) row.getCell('mcslip').font = { bold: true, color: { argb: 'FFC62828' } }
   }
   if (lines.length === 0) s3.addRow({ name: `No approved leave in ${label}.` })
+  border(s3, 5, c3.length)
 
   // 4) 兼职工时(有兼职员工才加)
   if (mr.partTime.length > 0) {
     const s4 = wb.addWorksheet(`Part-time ${MONTHS[month - 1]}`)
-    s4.columns = [
+    const c4 = [
       { header: 'No', key: 'no', width: 6 },
-      { header: 'Name', key: 'name', width: 34 },
-      { header: `Hours (${label})`, key: 'hours', width: 14 },
+      { header: 'Name', key: 'name', width: 32 },
+      { header: `Hours\n${label}`, key: 'hours', width: 12, num: true },
     ]
-    headerStyle(s4)
+    setup(s4, `Part-time Hours ${label}`, c4)
     for (const r of mr.partTime) s4.addRow({ no: r.emp.employee_no ?? '', name: r.emp.full_name, hours: r.hours ?? 'Not entered' })
+    border(s4, 5, c4.length)
   }
 
   const buf = await wb.xlsx.writeBuffer()
   return Buffer.from(buf as ArrayBuffer)
+}
+
+/** 这个月还有几笔没定案的(待审批 / 申请取消中)—— 发报表前提醒负责人 */
+export async function undecidedInMonth(year: number, month: number): Promise<{ pending: number; cancels: number }> {
+  const start = `${year}-${String(month).padStart(2, '0')}-01`
+  const end = `${year}-${String(month).padStart(2, '0')}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, '0')}`
+  const [p, c] = await Promise.all([
+    supabaseAdmin.from('leave_applications').select('id', { count: 'exact', head: true }).eq('status', 'pending').lte('start_date', end).gte('end_date', start),
+    supabaseAdmin.from('leave_applications').select('id', { count: 'exact', head: true }).eq('status', 'approved').eq('cancellation_status', 'requested').lte('start_date', end).gte('end_date', start),
+  ])
+  return { pending: p.count ?? 0, cancels: c.count ?? 0 }
 }
