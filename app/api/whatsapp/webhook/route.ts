@@ -1,3 +1,4 @@
+import type { AdminKind } from '@/lib/waAdminLink'
 import { NextRequest, NextResponse } from 'next/server'
 import { createHmac, timingSafeEqual } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
@@ -13,7 +14,7 @@ import {
 } from '@/lib/waSelfService'
 import {
   isOwner, sendAdminMenu, sendAdminStaffPicker, sendAdminStaffActions, askNewPhone, handleAdminText, askStopConfirm, doStop,
-  ADM_PICK_RE, ADM_PHONE_RE, ADM_STOP_RE, ADM_STOP_OK_RE,
+  ADM_PICK_RE, ADM_PHONE_RE, ADM_STOP_RE, ADM_STOP_OK_RE, ADM_LINK_RE, sendAdminLink,
 } from '@/lib/waAdmin'
 import { BULAN, T, jenis } from '@/lib/waText'
 
@@ -185,6 +186,8 @@ async function handleMessage(msg: any) {
     if (owner) {
       if (choice === 'm:admin') return sendAdminMenu(from)
       if (choice === 'm:adm_staff') return sendAdminStaffPicker(from, 0)
+      const al = ADM_LINK_RE.exec(choice)
+      if (al) return sendAdminLink(from, emp, al[1] as AdminKind)
       let a = ADM_PICK_RE.exec(choice)
       if (a) return sendAdminStaffActions(from, a[1])
       a = ADM_PHONE_RE.exec(choice)
