@@ -180,22 +180,16 @@ async function handleMessage(msg: any) {
     // 翻页(负责人看详情 / 老板管理)
     const sp = STAFF_PAGE_RE.exec(choice)
     if (sp && sp[1] === 'bal' && manager) return sendStaffPicker(from, Number(sp[2]), 'bal')
-    if (sp && sp[1] === 'adm' && owner) return sendAdminStaffPicker(from, Number(sp[2]))
+    if (sp && sp[1] === 'adm' && owner) return sendAdminLink(from, emp, 'all')
 
     // 老板:Tetapan
     if (owner) {
       if (choice === 'm:admin') return sendAdminLink(from, emp, 'all')
-      if (choice === 'm:adm_staff') return sendAdminStaffPicker(from, 0)
-      const al = ADM_LINK_RE.exec(choice)
-      if (al) return sendAdminLink(from, emp, al[1] as AdminKind)
-      let a = ADM_PICK_RE.exec(choice)
-      if (a) return sendAdminStaffActions(from, a[1])
-      a = ADM_PHONE_RE.exec(choice)
-      if (a) return askNewPhone(from, a[1])
-      a = ADM_STOP_RE.exec(choice)
-      if (a) return askStopConfirm(from, a[1])
-      a = ADM_STOP_OK_RE.exec(choice)
-      if (a) return doStop(from, emp, a[1])
+      // 旧消息里的管理按钮(Urus pekerja / Tukar nombor / Berhenti kerja ...)全部改成发 Tetapan 网页链接,
+      // 不再用对话一步一步问,避免卡在「请输入号码」里出不来
+      if (choice.startsWith('m:adm') || ADM_PICK_RE.test(choice) || ADM_PHONE_RE.test(choice) || ADM_STOP_RE.test(choice) || ADM_STOP_OK_RE.test(choice)) {
+        return sendAdminLink(from, emp, 'all')
+      }
     }
   }
 
@@ -203,8 +197,8 @@ async function handleMessage(msg: any) {
 
   // 负责人之前按了「Tolak」,这条文字就是原因
   if (manager && text && (await handleReasonReply(from, manager, text))) return
-  // 老板之前按了「Tukar nombor」,这条文字就是新号码
-  if (owner && text && (await handleAdminText(from, emp, text))) return
+  // 以前「Tukar nombor」留下的对话状态:直接清掉,不再拦截任何文字
+  if (owner && text) await supabaseAdmin.from('whatsapp_sessions').delete().eq('wa_id', from).eq('kind', 'admin_phone')
 
   if (text) {
     const t = text.replace(/\s+/g, ' ').trim()
@@ -379,6 +373,12 @@ async function handleReasonReply(from: string, manager: Manager, text: string): 
 
   // 用掉就删,避免同一个提示被重复使用
   await supabaseAdmin.from('whatsapp_reason_prompts').delete().eq('wa_id', from)
+
+  // 打「menu / hi」= 不想写原因了,不要把它当成拒绝原因
+  if (WORDS.menu.test(text.replace(/\s+/g, ' ').trim())) {
+    await waSendText(from, T.tiadaPerubahan)
+    return false
+  }
 
   if (Date.now() - new Date(prompt.created_at).getTime() > REASON_PROMPT_MINUTES * 60_000) {
     await waSendText(from, '⏱️ Masa tamat. Sila tekan butang pada notifikasi sekali lagi.')
