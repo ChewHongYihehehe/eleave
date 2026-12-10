@@ -13,7 +13,7 @@ import {
   sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE,
 } from '@/lib/waSelfService'
 import {
-  isOwner, sendAdminStaffPicker, sendAdminStaffActions, askNewPhone, handleAdminText, askStopConfirm, doStop,
+  isOwner, sendAdminMenu, sendAdminStaffPicker, sendAdminStaffActions, askNewPhone, handleAdminText, askStopConfirm, doStop,
   ADM_PICK_RE, ADM_PHONE_RE, ADM_STOP_RE, ADM_STOP_OK_RE, ADM_LINK_RE, sendAdminLink,
 } from '@/lib/waAdmin'
 import { BULAN, T, jenis } from '@/lib/waText'
@@ -180,15 +180,17 @@ async function handleMessage(msg: any) {
     // 翻页(负责人看详情 / 老板管理)
     const sp = STAFF_PAGE_RE.exec(choice)
     if (sp && sp[1] === 'bal' && manager) return sendStaffPicker(from, Number(sp[2]), 'bal')
-    if (sp && sp[1] === 'adm' && owner) return sendAdminLink(from, emp, 'all')
+    if (sp && sp[1] === 'adm' && owner) return sendAdminMenu(from)
 
     // 老板:Tetapan
     if (owner) {
-      if (choice === 'm:admin') return sendAdminLink(from, emp, 'all')
-      // 旧消息里的管理按钮(Urus pekerja / Tukar nombor / Berhenti kerja ...)全部改成发 Tetapan 网页链接,
+      if (choice === 'm:admin') return sendAdminMenu(from)
+      const al = ADM_LINK_RE.exec(choice)
+      if (al) return sendAdminLink(from, emp, al[1] as AdminKind)
+      // 旧消息里的管理按钮(Urus pekerja / Tukar nombor / Berhenti kerja ...)全部改成重新发 Tetapan 选单,
       // 不再用对话一步一步问,避免卡在「请输入号码」里出不来
       if (choice.startsWith('m:adm') || ADM_PICK_RE.test(choice) || ADM_PHONE_RE.test(choice) || ADM_STOP_RE.test(choice) || ADM_STOP_OK_RE.test(choice)) {
-        return sendAdminLink(from, emp, 'all')
+        return sendAdminMenu(from)
       }
     }
   }

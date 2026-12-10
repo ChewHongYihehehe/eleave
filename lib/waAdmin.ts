@@ -26,8 +26,7 @@ export const isOwner = (emp: WaEmployee | null) => !!emp?.is_owner
 
 export async function sendAdminMenu(to: string) {
   await waSendList(to, '⚙️ *Tetapan*', 'Pilih', [
-    { id: 'm:adm_staff', title: '👥 Urus pekerja', description: 'Tukar nombor, berhenti kerja' },
-    { id: 'm:adm_l:staff', title: '➕ Tambah / ubah pekerja', description: 'Borang: pekerja baru, nama, tarikh, cuti' },
+    { id: 'm:adm_l:staff', title: '👥 Pekerja', description: 'Tambah, ubah maklumat, berhenti kerja' },
     { id: 'm:adm_l:holidays', title: '📅 Cuti umum', description: 'Tambah, matikan atau padam' },
     { id: 'm:adm_l:hours', title: '⏱️ Jam sambilan', description: 'Jam sebulan pekerja separuh masa' },
     { id: 'm:adm_l:week', title: '🗓️ Hari bekerja', description: 'Hari penuh / separuh / cuti' },
