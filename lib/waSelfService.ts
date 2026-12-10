@@ -71,10 +71,9 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
     return
   }
   const rows: { id: string; title: string; description?: string }[] = [
-    { id: 'm:apply', title: '📝 Mohon cuti', description: 'Buka borang permohonan' },
-    { id: 'm:bal', title: '📊 Baki cuti saya' },
-    { id: 'm:rec', title: '📋 Rekod saya' },
-    { id: 'm:cancel', title: '❌ Batal cuti' },
+    { id: 'm:apply', title: '📝 Mohon cuti', description: 'Isi borang untuk memohon cuti' },
+    { id: 'm:bal', title: '📊 Baki cuti saya', description: 'Lihat baki cuti tahunan dan MC anda' },
+    { id: 'm:rec', title: '📋 Rekod saya', description: 'Lihat cuti yang dimohon dan statusnya' },
     { id: 'm:mc', title: '📎 Hantar MC', description: 'Hantar gambar MC untuk cuti sakit' },
   ]
   if (emp.role === 'manager') {
@@ -90,8 +89,8 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
 
 export async function sendManagerMenu(to: string) {
   await waSendList(to, '👔 *Menu pengurus*', 'Pilih', [
-    { id: 'm:week', title: '🗓️ Bercuti minggu ini' },
-    { id: 'm:today', title: '📅 Bercuti hari ini' },
+    { id: 'm:week', title: '🗓️ Bercuti minggu ini', description: 'Siapa bercuti minggu ini' },
+    { id: 'm:today', title: '📅 Bercuti hari ini', description: 'Siapa bercuti hari ini' },
     { id: 'm:allbal', title: '👥 Baki pekerja', description: 'Gambar baki semua pekerja' },
     { id: 'm:staff', title: '🔎 Butiran seorang', description: 'Baki & rekod seorang pekerja' },
     { id: 'm:report', title: '📄 Laporan bulanan', description: 'Fail Excel untuk HR' },
@@ -175,13 +174,11 @@ export async function sendMyRecords(to: string, emp: WaEmployee) {
     await waSendButtons(to, 'Anda belum ada permohonan cuti.', [{ id: 'm:apply', title: 'Mohon cuti' }])
     return
   }
-  const canCancel = apps.some((a) => cancelOption(a) !== null)
-  const buttons = canCancel
-    ? [{ id: 'm:cancel', title: 'Batal cuti' }, { id: 'm:apply', title: 'Mohon cuti' }]
-    : [{ id: 'm:apply', title: 'Mohon cuti' }, { id: 'm:bal', title: 'Baki cuti' }]
+  // 员工不能自己取消,需要时请 HR / 负责人在网站处理
+  const buttons = [{ id: 'm:apply', title: 'Mohon cuti' }, { id: 'm:bal', title: 'Baki cuti' }]
   const ok = await waSendButtons(
     to,
-    canCancel ? '📋 Rekod cuti anda. Mahu batalkan permohonan?' : '📋 Rekod cuti anda',
+    '📋 Rekod cuti anda\nUntuk batalkan cuti, sila hubungi HR.',
     buttons,
     undefined,
     signedReportUrl('records', { id: emp.id })

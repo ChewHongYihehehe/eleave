@@ -8,8 +8,8 @@ import { handleMcMedia, attachMcFromChat, cancelMcFromChat, MC_PICK_RE, MC_CANCE
 import { waSendButtons, waSendDocument, waSendImage, waSendList, waSendText } from '@/lib/whatsapp'
 import { findEmployees, undecidedInMonth, loadReportInputs, parseMonthArg, personCard, personCaption, personDetailText, currentYearMonth, signedReportUrl } from '@/lib/waReports'
 import {
-  findEmployeeByPhone, sendMenu, sendManagerMenu, sendApplyForm, sendMyBalance, sendMyRecords, sendCancelChoices,
-  askCancelConfirm, doCancel, sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
+  findEmployeeByPhone, sendMenu, sendManagerMenu, sendApplyForm, sendMyBalance, sendMyRecords,
+  sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
   sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE,
 } from '@/lib/waSelfService'
 import {
@@ -112,6 +112,8 @@ const WORDS = {
   week: /^(minggu ini|this week|week)$/i,
 }
 
+const T_NO_CANCEL = 'Untuk batalkan cuti, sila hubungi HR. HR akan uruskan untuk anda.'
+
 async function handleMessage(msg: any) {
   const from: string = String(msg?.from ?? '').replace(/\D/g, '')
   if (!from) return
@@ -143,10 +145,8 @@ async function handleMessage(msg: any) {
     }
 
     // 员工:取消
-    const c = EMP_CONFIRM_RE.exec(choice)
-    if (c) return doCancel(from, emp, c[1] as 'wd' | 'rq' | 'wc', c[2])
-    const l = EMP_LIST_RE.exec(choice)
-    if (l) return askCancelConfirm(from, emp, l[1] as 'wd' | 'rq' | 'wc', l[2])
+    // 员工不再在 WhatsApp 取消假期(旧消息的按钮也一样)
+    if (EMP_CONFIRM_RE.test(choice) || EMP_LIST_RE.test(choice)) return waSendText(from, T_NO_CANCEL)
 
     // 补交 MC
     const mcp = MC_PICK_RE.exec(choice)
@@ -159,7 +159,7 @@ async function handleMessage(msg: any) {
     if (choice === 'm:apply') return sendApplyForm(from, emp)
     if (choice === 'm:bal') return sendMyBalance(from, emp)
     if (choice === 'm:rec') return sendMyRecords(from, emp)
-    if (choice === 'm:cancel') return sendCancelChoices(from, emp)
+    if (choice === 'm:cancel') return waSendText(from, T_NO_CANCEL)
     if (choice === 'm:mc') return waSendText(from, '📎 Hantar gambar MC (atau PDF) terus di sini. Saya akan tanya untuk cuti sakit yang mana.')
 
     if (manager) {
@@ -211,7 +211,7 @@ async function handleMessage(msg: any) {
     if (WORDS.menu.test(t)) return sendMenu(from, emp)
     if (WORDS.apply.test(t)) return sendApplyForm(from, emp)
     if (WORDS.records.test(t)) return sendMyRecords(from, emp)
-    if (WORDS.cancel.test(t)) return sendCancelChoices(from, emp)
+    if (WORDS.cancel.test(t)) return waSendText(from, T_NO_CANCEL)
     if (WORDS.myBalance.test(t)) return sendMyBalance(from, emp)
     if (manager) {
       if (WORDS.pending.test(t)) return sendPending(from, emp)
