@@ -5,7 +5,7 @@ import { Card, SubPage } from '@/components/employee/EmployeeShell'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // WhatsApp「⚙️ Tetapan」打开的负责人管理页面(只有 is_owner 收得到链接)。
-// 一条链接 = 一页:cuti umum / pekerja / jam sambilan / hari bekerja。
+// 从 ⚙️ Tetapan 打开 = 整个设定(上面分页切换);旧的单页链接仍然可以用。
 // 不用登录;链接 30 分钟内有效。只用马来文。
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -18,7 +18,7 @@ type Staff = {
 }
 type HoursRow = { id: string; full_name: string; employee_no: number | null; hours: number }
 type Data = {
-  kind: Kind; name: string; today: string
+  kind: Kind; all?: boolean; name: string; today: string
   holidays?: Holiday[]; staff?: Staff[]; workWeek?: Record<number, number>
   year?: number; month?: number; hours?: HoursRow[]
   yearEnd?: YearEnd
@@ -27,6 +27,13 @@ type YearEndRow = { id: string; name: string; no: number | null; entitled: numbe
 type YearEnd = { year: number; canApply: boolean; cap: number | null; closedAt: string | null; tableMissing: boolean; rows: YearEndRow[] }
 
 const TITLE: Record<Kind, string> = { holidays: 'Cuti umum', staff: 'Pekerja', hours: 'Jam sambilan', week: 'Hari bekerja', yearend: 'Tutup tahun' }
+const TABS: { kind: Kind; label: string }[] = [
+  { kind: 'staff', label: '👥 Pekerja' },
+  { kind: 'holidays', label: '📅 Cuti umum' },
+  { kind: 'hours', label: '⏱️ Jam sambilan' },
+  { kind: 'week', label: '🗓️ Hari bekerja' },
+  { kind: 'yearend', label: '📦 Tutup tahun' },
+]
 const BULAN = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
 const HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu']
 const APPLIES: Record<string, string> = { all: 'Semua', chinese: 'Kumpulan Cina', malay: 'Kumpulan Melayu' }
@@ -56,11 +63,15 @@ export default function WaAdminPage({ params }: { params: { token: string } }) {
   const [fatal, setFatal] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [switching, setSwitching] = useState(false)
   const api = `/api/wa-admin/${encodeURIComponent(params.token)}`
 
-  const load = useCallback(async (qs = '') => {
+  /** qs 例如 '?year=2026&month=1';tab 只对整个 Tetapan 的链接有用 */
+  const load = useCallback(async (qs = '', tab?: Kind) => {
     try {
-      const r = await fetch(api + qs, { cache: 'no-store' })
+      const q = new URLSearchParams(qs.replace(/^\?/, ''))
+      if (tab) q.set('tab', tab)
+      const r = await fetch(api + (q.toString() ? '?' + q.toString() : ''), { cache: 'no-store' })
       const j = await r.json().catch(() => ({}))
       if (r.status === 410) {
         setFatal(j.reason === 'expired'
@@ -76,11 +87,19 @@ export default function WaAdminPage({ params }: { params: { token: string } }) {
 
   useEffect(() => { load() }, [load])
 
+  async function switchTab(k: Kind) {
+    if (!data || k === data.kind) return
+    setSwitching(true); setMsg(null)
+    await load('', k)
+    setSwitching(false)
+    window.scrollTo(0, 0)
+  }
+
   /** 送出修改;成功就把回传的新资料并进去 */
   async function act(body: Record<string, unknown>): Promise<boolean> {
     setBusy(true); setMsg(null)
     try {
-      const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, tab: data?.kind }) })
       const j = await r.json().catch(() => ({}))
       if (r.status === 410) { setFatal('Pautan ini telah tamat tempoh. Buka semula ⚙️ Tetapan di WhatsApp.'); return false }
       if (!r.ok) { setMsg({ ok: false, text: j.error || 'Gagal menyimpan. Sila cuba lagi.' }); return false }
@@ -111,14 +130,28 @@ export default function WaAdminPage({ params }: { params: { token: string } }) {
   }
 
   return (
-    <SubPage title={TITLE[data.kind]} hideBack forceLang="ms">
-      <p className="mx-4 mt-3 text-sm text-gray-500">{data.name} · pautan sah 30 minit</p>
+    <SubPage title={data.all ? 'Tetapan' : TITLE[data.kind]} hideBack forceLang="ms">
+      {data.all && (
+        <div className="px-4 pb-1 pt-3">
+          <div className="flex flex-wrap gap-2">
+            {TABS.map((t) => (
+              <button
+                key={t.kind}
+                disabled={switching || busy}
+                onClick={() => switchTab(t.kind)}
+                className={`whitespace-nowrap rounded-full px-3.5 py-2 text-sm ${t.kind === data.kind ? 'bg-brand font-semibold text-white' : 'border border-gray-200 bg-white text-gray-600'}`}
+              >{t.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="mx-4 mt-3 text-sm text-gray-500">{data.name} · pautan sah 30 minit{switching ? ' · memuatkan…' : ''}</p>
       {msg && (
         <p className={`mx-4 mt-3 rounded-xl px-4 py-2.5 text-sm ${msg.ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-[#F5222D]'}`}>{msg.text}</p>
       )}
       {data.kind === 'holidays' && <Holidays data={data} busy={busy} act={act} />}
       {data.kind === 'staff' && <StaffView data={data} busy={busy} act={act} />}
-      {data.kind === 'hours' && <HoursView data={data} busy={busy} act={act} reload={load} />}
+      {data.kind === 'hours' && <HoursView data={data} busy={busy} act={act} reload={(qs) => load(qs, data.kind)} />}
       {data.kind === 'week' && <WeekView data={data} busy={busy} act={act} />}
       {data.kind === 'yearend' && data.yearEnd && <YearEndView ye={data.yearEnd} busy={busy} act={act} />}
       <div className="h-10" />
@@ -164,7 +197,7 @@ function Holidays({ data, busy, act }: ViewProps) {
       </Card>
 
       <div className="mx-4 mt-4 flex gap-2">
-        {[thisYear - 1, thisYear, thisYear + 1].map((y) => (
+        {[thisYear, thisYear + 1].map((y) => (
           <button key={y} onClick={() => setYear(y)} className={`flex-1 rounded-lg py-2 text-sm ${y === year ? 'bg-brand font-semibold text-white' : 'bg-white text-gray-600'}`}>{y}</button>
         ))}
       </div>
@@ -282,7 +315,6 @@ function StaffView({ data, busy, act }: ViewProps) {
           )}
         </>
       )}
-      <p className="mx-4 mt-2 text-xs text-gray-400">Untuk tukar nombor WhatsApp atau tandakan berhenti kerja, guna juga ⚙️ Tetapan › Urus pekerja di WhatsApp.</p>
     </>
   )
 }
@@ -298,6 +330,7 @@ function StaffRow({ s, open, onToggle, busy, act }: { s: Staff; open: boolean; o
     whatsapp_phone: s.whatsapp_phone ?? '',
   }
   const [f, setF] = useState(init)
+  const [askStop, setAskStop] = useState(false)
   useEffect(() => { if (open) setF(init) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof typeof init) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((v) => ({ ...v, [k]: e.target.value }))
   const fullTime = s.employment_type === 'full_time'
@@ -356,6 +389,22 @@ function StaffRow({ s, open, onToggle, busy, act }: { s: Staff; open: boolean; o
               <button className={btnGhost + ' flex-1'} disabled={busy} onClick={onToggle}>Tutup</button>
               <button className={btn + ' flex-1'} disabled={busy} onClick={save}>Simpan</button>
             </div>
+            {s.is_active && (
+              <div className="px-4 pt-3">
+                {!askStop
+                  ? <button className="w-full rounded-xl border border-red-200 bg-white px-4 py-2.5 text-[15px] font-medium text-[#F5222D]" disabled={busy} onClick={() => setAskStop(true)}>🚪 Berhenti kerja</button>
+                  : (
+                    <div className="rounded-xl bg-red-50 p-3">
+                      <p className="text-sm text-[#F5222D]">Tandakan {s.full_name} berhenti kerja? Dia tidak boleh lagi guna E-Leave.</p>
+                      <div className="mt-2 flex gap-2">
+                        <button className={btnGhost + ' flex-1'} disabled={busy} onClick={() => setAskStop(false)}>Tidak</button>
+                        <button className="flex-1 rounded-xl bg-[#F5222D] px-4 py-2.5 text-[15px] font-semibold text-white disabled:opacity-50" disabled={busy}
+                          onClick={async () => { if (await act({ action: 'stop', id: s.id })) { setAskStop(false); onToggle() } }}>Ya, berhenti</button>
+                      </div>
+                    </div>
+                  )}
+              </div>
+            )}
           </div>
         ))}
     </div>

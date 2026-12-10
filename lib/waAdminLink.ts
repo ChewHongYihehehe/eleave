@@ -8,8 +8,17 @@ import { supabaseAdmin } from './supabaseAdmin'
 //   · 每一次打开 / 保存,服务器都会再确认这个人现在还是「启用中的负责人」
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type AdminKind = 'holidays' | 'staff' | 'hours' | 'week' | 'yearend'
-export const ADMIN_KINDS: AdminKind[] = ['holidays', 'staff', 'hours', 'week', 'yearend']
+/** 一页的种类;'all' = 一条链接打开整个 Tetapan(上面有分页可以切换) */
+export type AdminTab = 'holidays' | 'staff' | 'hours' | 'week' | 'yearend'
+export type AdminKind = AdminTab | 'all'
+export const ADMIN_TABS: AdminTab[] = ['staff', 'holidays', 'hours', 'week', 'yearend']
+export const ADMIN_KINDS: AdminKind[] = [...ADMIN_TABS, 'all']
+
+/** 'all' 链接可以看任何一页;单页链接只能看自己那一页 */
+export function resolveTab(kind: AdminKind, wanted: unknown): AdminTab {
+  if (kind !== 'all') return kind
+  return ADMIN_TABS.includes(wanted as AdminTab) ? (wanted as AdminTab) : 'staff'
+}
 
 const LINK_MINUTES = 30
 const appUrl = () => (process.env.APP_URL || '').replace(/\/+$/, '')

@@ -36,6 +36,7 @@ export async function sendAdminMenu(to: string) {
 }
 
 const LINK_TEXT: Record<AdminKind, string> = {
+  all: '⚙️ *Tetapan*',
   staff: '➕ *Tambah / ubah pekerja*',
   holidays: '📅 *Cuti umum*',
   hours: '⏱️ *Jam sambilan*',

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { verifyAdminLink, type AdminKind } from '@/lib/waAdminLink'
+import { verifyAdminLink, resolveTab, type AdminTab } from '@/lib/waAdminLink'
 import { recalcAnnualLeaveWith, loadWorkWeekWith } from '@/lib/recalcCore'
 import { normalizeWorkWeek } from '@/lib/leaveRules'
-import { createEmployee, updateEmployeeField } from '@/lib/employeeAdmin'
+import { createEmployee, updateEmployeeField, BAN_FOREVER } from '@/lib/employeeAdmin'
 import { loadReportInputs } from '@/lib/waReports'
 import { buildYearReport } from '@/lib/reportData'
 import { logAudit } from '@/lib/auditLog'
@@ -138,7 +138,7 @@ async function loadYearEnd() {
   return { year, canApply: !preview, cap, closedAt, tableMissing: !!cErr, rows }
 }
 
-async function payload(kind: AdminKind, req: NextRequest) {
+async function payload(kind: AdminTab, req: NextRequest) {
   const today = malaysiaToday()
   if (kind === 'holidays') return { today, holidays: await loadHolidays() }
   if (kind === 'staff') return { today, staff: await loadStaff() }
@@ -153,7 +153,8 @@ async function payload(kind: AdminKind, req: NextRequest) {
 export async function GET(req: NextRequest, { params }: { params: { token: string } }) {
   const a = await auth(params.token)
   if ('res' in a) return a.res
-  return NextResponse.json({ kind: a.kind, name: a.owner.full_name, ...(await payload(a.kind, req)) })
+  const kind = resolveTab(a.kind, req.nextUrl.searchParams.get('tab'))
+  return NextResponse.json({ kind, all: a.kind === 'all', name: a.owner.full_name, ...(await payload(kind, req)) })
 }
 
 // ─── 修改 ────────────────────────────────────────────────────────────────────
@@ -170,9 +171,10 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   let body: Record<string, unknown>
   try { body = await req.json() } catch { return err('Permintaan tidak sah.') }
   const action = String(body.action || '')
+  const kind = resolveTab(a.kind, body.tab)
 
   // ── 公假 ──
-  if (a.kind === 'holidays') {
+  if (kind === 'holidays') {
     if (action === 'add') {
       const date = String(body.date || '')
       const name = String(body.name || '').trim()
@@ -197,7 +199,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   }
 
   // ── 员工 ──
-  if (a.kind === 'staff') {
+  if (kind === 'staff') {
     if (action === 'create') {
       const r = await createEmployee(a.owner.id, (body.employee ?? {}) as Record<string, unknown>)
       if (r.status !== 200) return err(ms(r.body.error), r.status)
@@ -211,10 +213,30 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
       if (r.status !== 200) return err(ms(r.body.error), r.status)
       return NextResponse.json({ ok: true, message: 'Disimpan.', staff: await loadStaff() })
     }
+    if (action === 'stop') {
+      // 和网站 / WhatsApp 一样:先封锁登录账号,再改资料;资料写入失败就还原
+      const id = String(body.id || '')
+      if (id === a.owner.id) return err('Anda tidak boleh menyahaktifkan akaun sendiri.')
+      const { data: t } = await supabaseAdmin.from('employees').select('id, full_name, is_owner, is_active, auth_user_id').eq('id', id).maybeSingle()
+      if (!t) return err('Pekerja tidak dijumpai.', 404)
+      if (t.is_owner) return err('Akaun ini dilindungi dan tidak boleh diubah di sini.', 403)
+      if (!t.is_active) return NextResponse.json({ ok: true, message: 'Tiada perubahan.', staff: await loadStaff() })
+      if (t.auth_user_id) {
+        const { error } = await supabaseAdmin.auth.admin.updateUserById(t.auth_user_id, { ban_duration: BAN_FOREVER })
+        if (error) return err('Gagal menyimpan. Sila cuba lagi.')
+      }
+      const { error } = await supabaseAdmin.from('employees').update({ is_active: false }).eq('id', id)
+      if (error) {
+        if (t.auth_user_id) await supabaseAdmin.auth.admin.updateUserById(t.auth_user_id, { ban_duration: 'none' })
+        return err('Gagal menyimpan. Sila cuba lagi.')
+      }
+      await logAudit({ actorId: a.owner.id, action: 'employee.deactivated', targetEmployeeId: id, details: { via: 'whatsapp_admin_page' } })
+      return NextResponse.json({ ok: true, message: `${t.full_name} ditandakan berhenti kerja.`, staff: await loadStaff() })
+    }
   }
 
   // ── 兼职工时 ──
-  if (a.kind === 'hours' && action === 'save') {
+  if (kind === 'hours' && action === 'save') {
     const empId = String(body.employee_id || '')
     const year = Number(body.year)
     const month = Number(body.month)
@@ -231,7 +253,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   }
 
   // ── 工作周 ──
-  if (a.kind === 'week' && action === 'save') {
+  if (kind === 'week' && action === 'save') {
     const ww = normalizeWorkWeek(body.workWeek)
     const { error } = await supabaseAdmin
       .from('app_settings')
@@ -244,7 +266,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   }
 
   // ── 年终结算 ──
-  if (a.kind === 'yearend' && action === 'close') {
+  if (kind === 'yearend' && action === 'close') {
     const ye = await loadYearEnd()
     if (ye.tableMissing) return err('Jadual rekod tutup tahun belum disediakan. Sila hubungi admin sistem.')
     if (!ye.canApply) return err(`Tahun ${ye.year} hanya boleh ditutup mulai 1 Januari ${ye.year + 1}.`)

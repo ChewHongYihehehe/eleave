@@ -83,7 +83,7 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
       { id: 'm:mgr', title: '👔 Menu pengurus', description: 'Minggu ini, baki pekerja, laporan' }
     )
   }
-  if (emp.is_owner) rows.push({ id: 'm:admin', title: '⚙️ Tetapan', description: 'Urus pekerja' })
+  if (emp.is_owner) rows.push({ id: 'm:admin', title: '⚙️ Tetapan', description: 'Pekerja, cuti umum, jam sambilan, hari bekerja' })
   await waSendList(to, `🤖 *E-Leave*\nHai ${emp.full_name} 👋\n\nTekan *Menu* dan pilih.`, 'Menu', rows)
 }
 
