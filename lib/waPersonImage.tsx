@@ -122,3 +122,91 @@ export function renderPersonImage(c: PersonCard, asOf: string): ImageResponse {
     { width: W, height, headers: { 'Cache-Control': 'no-store' } }
   )
 }
+
+/**
+ * 员工自己按「Baki cuti saya」看到的图:只讲余额,不列记录(记录在「Rekod saya」)。
+ * 排版像一张对账单:最上面是「还能请几天」,下面一行一行算给他看。
+ */
+export function renderBalanceCard(c: PersonCard, asOf: string): ImageResponse {
+  const W = 1000
+  const al = c.al!
+  const baki = al.balance + al.pending // 扣掉已批准的
+  const boleh = al.balance // 再扣掉等批准的
+  const mcLeft = Math.max((c.mc?.entitled ?? 0) - (c.mc?.taken ?? 0), 0)
+  const extras: [string, number][] = [
+    ['Cuti tanpa gaji', c.unpaid ?? 0],
+    ['Cuti bersalin / paterniti', c.other ?? 0],
+  ].filter(([, v]) => (v as number) > 0) as [string, number][]
+
+  const lines: { label: string; value: string; minus?: boolean; strong?: boolean }[] = [
+    { label: `Kelayakan ${c.year}`, value: fmtNum(al.entitled) },
+    ...(al.bf ? [{ label: `Dibawa dari ${c.year - 1}`, value: fmtNum(al.bf) }] : []),
+    { label: 'Sudah diambil', value: fmtNum(al.taken), minus: true },
+    { label: 'Baki', value: fmtNum(baki), strong: true },
+    ...(al.pending > 0 ? [{ label: 'Menunggu kelulusan', value: fmtNum(al.pending), minus: true }] : []),
+  ]
+  const LINE_H = 64
+  const height = 140 + 250 + 40 + lines.length * LINE_H + 40 + 110 + extras.length * 56 + 130
+
+  const color = boleh <= 0 ? '#c62828' : boleh <= 2 ? '#b45309' : '#1b7f3b'
+  const soft = boleh <= 0 ? '#fdecec' : boleh <= 2 ? '#fff6e0' : '#e8f5ec'
+
+  return new ImageResponse(
+    (
+      <div style={{ width: W, height, display: 'flex', flexDirection: 'column', background: '#f4f6f9', fontSize: 26, color: '#0f172a', padding: 36 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 24, overflow: 'hidden', border: '1px solid #e5e9f0' }}>
+          {/* 标题 */}
+          <div style={{ display: 'flex', flexDirection: 'column', padding: '30px 40px 24px', borderBottom: '1px solid #eef1f5' }}>
+            <div style={{ fontSize: 34, fontWeight: 700 }}>{c.name.length > 40 ? `${c.name.slice(0, 39)}…` : c.name}</div>
+            <div style={{ fontSize: 21, color: '#64748b', marginTop: 6 }}>{`Cuti tahunan ${c.year} · setakat ${asOf}`}</div>
+          </div>
+
+          {/* 还能请几天 */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 250, background: soft }}>
+            <div style={{ fontSize: 24, color: '#475569', letterSpacing: 1 }}>BOLEH MOHON LAGI</div>
+            <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 4 }}>
+              <div style={{ fontSize: 120, fontWeight: 700, color, lineHeight: 1 }}>{fmtNum(boleh)}</div>
+              <div style={{ fontSize: 36, color: '#475569', marginLeft: 14 }}>hari</div>
+            </div>
+          </div>
+
+          {/* 计算 */}
+          <div style={{ display: 'flex', flexDirection: 'column', padding: '20px 40px' }}>
+            {lines.map((l, i) => (
+              <div
+                key={i}
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: LINE_H,
+                  borderTop: l.strong ? '2px solid #cbd5e1' : i ? '1px solid #f1f5f9' : 'none',
+                  fontWeight: l.strong ? 700 : 400,
+                }}
+              >
+                <div style={{ color: l.strong ? '#0f172a' : '#475569' }}>{l.label}</div>
+                <div style={{ display: 'flex', color: l.minus ? '#64748b' : '#0f172a' }}>{`${l.minus ? '− ' : ''}${l.value} hari`}</div>
+              </div>
+            ))}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: LINE_H + 4, borderTop: '2px solid #0f172a', fontWeight: 700 }}>
+              <div>Boleh mohon lagi</div>
+              <div style={{ color }}>{`${fmtNum(boleh)} hari`}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* 其他假 */}
+        <div style={{ display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 24, border: '1px solid #e5e9f0', padding: '10px 40px', marginTop: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 72 }}>
+            <div style={{ color: '#475569' }}>Baki cuti sakit (MC)</div>
+            <div style={{ fontWeight: 700 }}>{`${fmtNum(mcLeft)} / ${fmtNum(c.mc?.entitled ?? 0)} hari`}</div>
+          </div>
+          {extras.map(([label, v]) => (
+            <div key={label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 56, borderTop: '1px solid #f1f5f9' }}>
+              <div style={{ color: '#475569' }}>{`${label} (diambil)`}</div>
+              <div style={{ fontWeight: 700 }}>{`${fmtNum(v)} hari`}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    ),
+    { width: W, height, headers: { 'Cache-Control': 'no-store' } }
+  )
+}

@@ -141,14 +141,19 @@ export async function sendMyBalance(to: string, emp: WaEmployee) {
   if (card?.al) {
     const ok = await waSendButtons(
       to,
-      [
-        `📊 Baki cuti tahunan: *${fmtNum(card.al.balance)} hari*`,
-        card.al.pending > 0 ? `(sudah tolak ${fmtNum(card.al.pending)} hari yang menunggu kelulusan)` : '',
-        `🏥 Baki MC: ${mcLeft} hari`,
-      ].filter(Boolean).join('\n'),
+      card.al.pending > 0
+        ? [
+            '📊 *Cuti tahunan*',
+            `Baki: ${fmtNum(card.al.balance + card.al.pending)} hari`,
+            `Menunggu kelulusan: ${fmtNum(card.al.pending)} hari`,
+            `*Boleh mohon lagi: ${fmtNum(card.al.balance)} hari*`,
+            '',
+            `🏥 Baki MC: ${mcLeft} hari`,
+          ].join('\n')
+        : `📊 Boleh mohon lagi: *${fmtNum(card.al.balance)} hari*\n🏥 Baki MC: ${mcLeft} hari`,
       buttons,
       undefined,
-      signedReportUrl('person', { id: emp.id, year: String(year) })
+      signedReportUrl('person', { id: emp.id, year: String(year), view: 'bal' })
     )
     if (ok) return
   }
@@ -157,8 +162,10 @@ export async function sendMyBalance(to: string, emp: WaEmployee) {
     '',
     '*Cuti Tahunan*',
     `Kelayakan: ${fmtNum(yr.alEntitled)}${yr.bf ? `  + dibawa ${fmtNum(yr.bf)}` : ''}`,
-    `Diambil: ${fmtNum(yr.alApproved)}${yr.alPending > 0 ? `  (+${fmtNum(yr.alPending)} menunggu)` : ''}`,
-    `*Baki: ${fmtNum(yr.alBalance)} hari*`,
+    `Diambil: ${fmtNum(yr.alApproved)}`,
+    `Baki: ${fmtNum(yr.alBalance + yr.alPending)} hari`,
+    ...(yr.alPending > 0 ? [`Menunggu kelulusan: ${fmtNum(yr.alPending)} hari`] : []),
+    `*Boleh mohon lagi: ${fmtNum(yr.alBalance)} hari*`,
     '',
     `🏥 MC: ${fmtNum(yr.mcTaken)} / ${fmtNum(yr.mcEntitled)} digunakan → baki ${mcLeft}`,
   ]
