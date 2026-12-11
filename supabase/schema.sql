@@ -71,7 +71,7 @@ end $$;
 create table if not exists leave_applications (
   id uuid primary key default gen_random_uuid(),
   employee_id uuid not null references employees(id),
-  leave_type text not null check (leave_type in ('annual', 'medical', 'unpaid', 'maternity', 'paternity')),
+  leave_type text not null check (leave_type in ('annual', 'medical', 'unpaid', 'maternity', 'paternity', 'replacement')),
   start_date date not null,
   end_date date not null,
   is_half_day boolean default false,
@@ -655,3 +655,8 @@ alter table leave_year_close enable row level security;
 drop policy if exists "managers can view year close" on leave_year_close;
 create policy "managers can view year close" on leave_year_close
   for select using (is_manager());
+
+-- ─── 补假(Cuti Ganti):公假轮班后,员工自己挑一天补休。不扣年假、没有上限 ───
+alter table leave_applications drop constraint if exists leave_applications_leave_type_check;
+alter table leave_applications add constraint leave_applications_leave_type_check
+  check (leave_type in ('annual', 'medical', 'unpaid', 'maternity', 'paternity', 'replacement'));

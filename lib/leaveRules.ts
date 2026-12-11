@@ -73,7 +73,11 @@ export const LEAVE_TYPE_LABELS: Record<string, string> = {
   unpaid: 'Unpaid Leave',
   maternity: 'Maternity Leave',
   paternity: 'Paternity Leave',
+  replacement: 'Replacement Leave',
 }
+
+/** 按工作日算天数的假(排除休息日和公假):年假、补假(公假轮班后补休) */
+export const countsWorkingDays = (type: string) => type === 'annual' || type === 'replacement'
 
 /**
  * 某员工在 year 年度的某假种的「基础额度」(不含进位 carry-forward)。
@@ -185,7 +189,7 @@ export function splitDaysByMonth(
 
   // 跨月的假:按每个月包含的工作日/日历天数比例分摊已记录的 total_days
   const holidaySet = new Set(publicHolidayDates)
-  const isAnnual = app.leave_type === 'annual'
+  const isAnnual = countsWorkingDays(app.leave_type)
   const raw: Record<string, number> = {}
   let rawTotal = 0
 

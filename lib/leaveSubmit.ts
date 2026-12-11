@@ -2,6 +2,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 import {
   calculateLeaveDays,
   calculateWorkingDays,
+  countsWorkingDays,
   daysInYear,
   getEntitlementForYear,
   yearsSpanned,
@@ -24,7 +25,7 @@ import { WA_TEMPLATES } from './whatsapp'
 // 其他 status 时 body.error 是给用户看的错误文字。
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const LEAVE_TYPES = ['annual', 'medical', 'unpaid', 'maternity', 'paternity']
+export const LEAVE_TYPES = ['annual', 'medical', 'unpaid', 'maternity', 'paternity', 'replacement']
 
 export type ActorEmployee = {
   id: string
@@ -179,7 +180,7 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
   }
 
   const totalDays =
-    leaveType === 'annual'
+    countsWorkingDays(leaveType)
       ? calculateWorkingDays(startDate, actualEndDate, isHalfDay, holidayDates, workWeek)
       : calculateLeaveDays(startDate, actualEndDate, isHalfDay)
 

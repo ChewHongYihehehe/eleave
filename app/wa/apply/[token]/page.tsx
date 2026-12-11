@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useLang, leaveTypeName } from '@/lib/lang'
-import { calculateLeaveDays, calculateWorkingDays, LEAVE_TYPE_LABELS, DEFAULT_WORK_WEEK, type WorkWeek } from '@/lib/leaveRules'
+import { calculateLeaveDays, calculateWorkingDays, countsWorkingDays, LEAVE_TYPE_LABELS, DEFAULT_WORK_WEEK, type WorkWeek } from '@/lib/leaveRules'
 import { validateMcFile } from '@/lib/mcAttachments'
 import { Card, EI, Icon, SubPage } from '@/components/employee/EmployeeShell'
 import DatePickerSheet from '@/components/DatePickerSheet'
@@ -106,7 +106,7 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
   const realEnd = half ? start : end
   const days = useMemo(() => {
     if (!start || !realEnd || realEnd < start) return null
-    return type === 'annual'
+    return countsWorkingDays(type)
       ? calculateWorkingDays(start, realEnd, half, holidayDates, workWeek)
       : calculateLeaveDays(start, realEnd, half)
   }, [type, start, realEnd, half, holidayDates, workWeek])

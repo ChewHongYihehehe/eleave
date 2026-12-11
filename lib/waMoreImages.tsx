@@ -18,6 +18,7 @@ const TYPE: Record<string, { label: string; short: string; color: string; soft: 
   unpaid: { label: 'Tanpa Gaji', short: 'TG', color: '#8c8c8c', soft: '#f0f0f0' },
   maternity: { label: 'Bersalin', short: 'CB', color: '#d6409f', soft: '#fcebf5' },
   paternity: { label: 'Paterniti', short: 'CP', color: '#7c3aed', soft: '#f1ebff' },
+  replacement: { label: 'Ganti', short: 'CG', color: '#0d9488', soft: '#e6f7f5' },
 }
 const typeOf = (t: string) => TYPE[t] ?? { label: t, short: t.slice(0, 2).toUpperCase(), color: '#64748b', soft: '#f1f5f9' }
 
@@ -165,7 +166,7 @@ export function renderWeekImage(w: WeekData): ImageResponse {
           )}
           {/* 图例 */}
           <div style={{ display: 'flex', alignItems: 'center', marginTop: 30, height: 46, fontSize: 17, color: '#475569' }}>
-            {['annual', 'medical', 'unpaid', 'maternity', 'paternity'].map((k) => (
+            {['annual', 'medical', 'unpaid', 'maternity', 'paternity', 'replacement'].map((k) => (
               <div key={k} style={{ display: 'flex', alignItems: 'center', marginRight: 22 }}>
                 <div style={{ display: 'flex', width: 34, height: 24, borderRadius: 6, background: TYPE[k].color, color: '#fff', fontSize: 13, fontWeight: 700, alignItems: 'center', justifyContent: 'center', marginRight: 6 }}>{TYPE[k].short}</div>
                 {TYPE[k].label.split(' / ')[0]}

@@ -6,6 +6,7 @@ export const JENIS: Record<string, string> = {
   unpaid: 'Cuti Tanpa Gaji',
   maternity: 'Cuti Bersalin',
   paternity: 'Cuti Paterniti',
+  replacement: 'Cuti Ganti',
 }
 export const jenis = (t: string) => JENIS[t] ?? t
 

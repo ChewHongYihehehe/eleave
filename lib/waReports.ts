@@ -183,6 +183,7 @@ export type PersonCard = {
   mc?: { taken: number; entitled: number }
   unpaid?: number
   other?: number
+  replacement?: number
   records: { start: string; end: string; type: string; days: number; half: string | null; status: 'approved' | 'pending' | 'cancel_req' }[]
 }
 
@@ -192,6 +193,7 @@ const TYPE_SHORT: Record<string, string> = {
   unpaid: 'Tanpa Gaji',
   maternity: 'Bersalin',
   paternity: 'Paterniti',
+  replacement: 'Cuti Ganti',
 }
 
 export function personCard(inputs: ReportInputs, empId: string): PersonCard | null {
@@ -219,6 +221,7 @@ export function personCard(inputs: ReportInputs, empId: string): PersonCard | nu
     mc: { taken: yr.mcTaken, entitled: yr.mcEntitled },
     unpaid: yr.unpaid,
     other: yr.other,
+    replacement: yr.replacement,
     records,
   }
 }
@@ -348,6 +351,7 @@ export async function buildMonthWorkbook(inputs: ReportInputs, month: number): P
     { header: `MC\n${label}`, key: 'mc', width: 10, num: true },
     { header: `Unpaid\n${label}`, key: 'unpaid', width: 10, num: true },
     { header: `Mat/Pat\n${label}`, key: 'other', width: 10, num: true },
+    { header: `Replacement\n${label}`, key: 'rep', width: 12, num: true },
     { header: `AL entitled\n${year}`, key: 'ent', width: 11, num: true },
     { header: 'B/F', key: 'bf', width: 7, num: true },
     { header: `AL taken\n${upTo}`, key: 'ytd', width: 11, num: true },
@@ -364,7 +368,7 @@ export async function buildMonthWorkbook(inputs: ReportInputs, month: number): P
     const row = s1.addRow({
       no: r.emp.employee_no ?? '',
       name: r.emp.full_name + (r.emp.is_active ? '' : ' (inactive)'),
-      al: r.annual, mc: r.medical, unpaid: r.unpaid, other: r.other,
+      al: r.annual, mc: r.medical, unpaid: r.unpaid, other: r.other, rep: r.replacement,
       ent: y?.alEntitled ?? '', bf: y?.bf ?? '', ytd: y ? ytd : '', bal: bal ?? '',
       mcy: y ? takenTo(r.emp.id, 'medical', month) : '', mce: y?.mcEntitled ?? '',
       note: r.cancellationRequested ? 'Cancellation requested' : '',
@@ -372,7 +376,7 @@ export async function buildMonthWorkbook(inputs: ReportInputs, month: number): P
     if (bal != null && bal <= 2) row.getCell('bal').font = { bold: true, color: { argb: 'FFC62828' } }
     if (r.unpaid > 0) row.getCell('unpaid').font = { bold: true, color: { argb: 'FFB45309' } }
   }
-  const tot = s1.addRow({ name: 'TOTAL', al: mr.totals.annual, mc: mr.totals.medical, unpaid: mr.totals.unpaid, other: mr.totals.other })
+  const tot = s1.addRow({ name: 'TOTAL', al: mr.totals.annual, mc: mr.totals.medical, unpaid: mr.totals.unpaid, other: mr.totals.other, rep: mr.totals.replacement })
   tot.font = { bold: true }
   border(s1, 5, c1.length)
   s1.addRow({})

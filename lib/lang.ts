@@ -506,6 +506,7 @@ const TYPE_NAMES: Record<string, { ms: string; en: string; zh: string }> = {
   unpaid: { ms: 'Cuti Tanpa Gaji', en: 'Unpaid Leave', zh: '无薪假' },
   maternity: { ms: 'Cuti Bersalin', en: 'Maternity Leave', zh: '产假' },
   paternity: { ms: 'Cuti Paterniti', en: 'Paternity Leave', zh: '陪产假' },
+  replacement: { ms: 'Cuti Ganti', en: 'Replacement Leave', zh: '补假' },
 }
 
 export function leaveTypeName(type: string, lang: Lang) {

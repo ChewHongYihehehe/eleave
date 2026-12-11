@@ -187,6 +187,7 @@ export function leaveName(type: string, lang: Lang | 'zh' | 'en') {
     unpaid: { ms: 'Cuti Tanpa Gaji', en: 'Unpaid Leave', zh: '无薪假' },
     maternity: { ms: 'Cuti Bersalin', en: 'Maternity Leave', zh: '产假' },
     paternity: { ms: 'Cuti Paterniti', en: 'Paternity Leave', zh: '陪产假' },
+    replacement: { ms: 'Cuti Ganti', en: 'Replacement Leave', zh: '补假' },
   }
   return m[type]?.[lang as Lang] ?? m[type]?.['en'] ?? type
 }

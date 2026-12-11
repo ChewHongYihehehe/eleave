@@ -150,6 +150,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     unpaid: ['Cuti Tanpa Gaji', 'Unpaid Leave', '无薪假'],
     maternity: ['Cuti Bersalin', 'Maternity Leave', '产假'],
     paternity: ['Cuti Paterniti', 'Paternity Leave', '陪产假'],
+    replacement: ['Cuti Ganti', 'Replacement Leave', '补假'],
   }
   const tn = typeName[leaveType] ?? [leaveType, leaveType, leaveType]
   const summary = `${pick(lang, ...tn)}, ${fmtRange(app.start_date, app.end_date, app.is_half_day ? app.half_day_period : null)} (${fmtDays(app.total_days)})`

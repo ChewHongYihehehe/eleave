@@ -60,6 +60,7 @@ export type FullTimeMonthRow = {
   medical: number
   unpaid: number
   other: number // 产假 + 陪产假
+  replacement: number // 补假
   lines: LeaveLine[]
   cancellationRequested: boolean
 }
@@ -72,7 +73,7 @@ export type MonthReport = {
   pendingCount: number // 这个月里还没批准的申请笔数(没有算进上面的数字)
   cancellationCount: number // 已批准但员工申请取消、还没决定的笔数
   missingHoursCount: number
-  totals: { annual: number; medical: number; unpaid: number; other: number; unpaidStaff: number; hours: number }
+  totals: { annual: number; medical: number; unpaid: number; other: number; replacement: number; unpaidStaff: number; hours: number }
 }
 
 export function buildMonthReport(input: {
@@ -120,6 +121,7 @@ export function buildMonthReport(input: {
         medical: sum(['medical']),
         unpaid: sum(['unpaid']),
         other: sum(['maternity', 'paternity']),
+        replacement: sum(['replacement']),
         lines,
         cancellationRequested: lines.some((l) => l.app.cancellation_status === 'requested'),
       }
@@ -140,6 +142,7 @@ export function buildMonthReport(input: {
     medical: fullTime.reduce((s, r) => s + r.medical, 0),
     unpaid: fullTime.reduce((s, r) => s + r.unpaid, 0),
     other: fullTime.reduce((s, r) => s + r.other, 0),
+    replacement: fullTime.reduce((s, r) => s + r.replacement, 0),
     unpaidStaff: fullTime.filter((r) => r.unpaid > 0).length,
     hours: partTime.reduce((s, r) => s + (r.hours ?? 0), 0),
   }
@@ -168,6 +171,7 @@ export type YearFullTimeRow = {
   mcTaken: number
   unpaid: number
   other: number
+  replacement: number
 }
 
 export type YearPartTimeRow = { emp: ReportEmployee; totalHours: number; monthsEntered: number }
@@ -220,9 +224,10 @@ export function buildYearReport(input: {
         mcTaken: taken('medical'),
         unpaid: taken('unpaid'),
         other: taken('maternity') + taken('paternity'),
+        replacement: taken('replacement'),
       }
     })
-    .filter((r) => r.emp.is_active || r.alTaken + r.mcTaken + r.unpaid + r.other > 0)
+    .filter((r) => r.emp.is_active || r.alTaken + r.mcTaken + r.unpaid + r.other + r.replacement > 0)
 
   const partTime: YearPartTimeRow[] = employees
     .filter((e) => e.employment_type === 'part_time' && e.date_of_commencement <= yearEnd)

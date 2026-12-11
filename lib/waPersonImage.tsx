@@ -136,6 +136,7 @@ export function renderBalanceCard(c: PersonCard, asOf: string): ImageResponse {
   const extras: [string, number][] = [
     ['Cuti tanpa gaji', c.unpaid ?? 0],
     ['Cuti bersalin / paterniti', c.other ?? 0],
+    ['Cuti ganti', c.replacement ?? 0],
   ].filter(([, v]) => (v as number) > 0) as [string, number][]
 
   const lines: { label: string; value: string; minus?: boolean; strong?: boolean }[] = [
