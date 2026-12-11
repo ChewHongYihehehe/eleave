@@ -77,8 +77,9 @@ export async function createEmployee(actorId: string, body: Record<string, unkno
     }
   }
 
-  // ─── Part-time: no login account needed ─────────────────────────────────
-  if (employment_type === 'part_time') {
+  // ─── 不建登录帐号:兼职,或从 WhatsApp Tetapan 新增(员工只用 WhatsApp,不需要网站帐号和密码) ───
+  const noLogin = employment_type === 'part_time' || body.noLogin === true
+  if (noLogin) {
     const { data: employee, error: empError } = await supabaseAdmin
       .from('employees')
       .insert({
@@ -86,8 +87,8 @@ export async function createEmployee(actorId: string, body: Record<string, unkno
         employee_no: employeeNo,
         full_name,
         date_of_commencement,
-        employment_type: 'part_time',
-        role: 'staff', // 兼职一律是 staff,不管前端传什么
+        employment_type,
+        role: employment_type === 'part_time' ? 'staff' : body.role === 'manager' ? 'manager' : 'staff', // 兼职一律是 staff
         holiday_group,
         ...icFields,
       })
@@ -97,7 +98,7 @@ export async function createEmployee(actorId: string, body: Record<string, unkno
     if (empError) {
       return res({ error: friendlyDbError(empError.message) }, { status: 400 })
     }
-    return res({ employee, partTime: true })
+    return res({ employee, partTime: employment_type === 'part_time' })
   }
 
   // ─── Full-time: create a Supabase auth login account ────────────────────

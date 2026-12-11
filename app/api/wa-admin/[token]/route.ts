@@ -201,7 +201,11 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   // ── 员工 ──
   if (kind === 'staff') {
     if (action === 'create') {
-      const r = await createEmployee(a.owner.id, (body.employee ?? {}) as Record<string, unknown>)
+      // 员工编号自动给(目前最大的 + 1);不建登录帐号,所以不需要密码
+      const { data: last } = await supabaseAdmin.from('employees').select('employee_no').not('employee_no', 'is', null).order('employee_no', { ascending: false }).limit(1).maybeSingle()
+      const nextNo = (Number(last?.employee_no) || 0) + 1
+      const input = { ...((body.employee ?? {}) as Record<string, unknown>), staffId: String(nextNo), password: '', noLogin: true }
+      const r = await createEmployee(a.owner.id, input)
       if (r.status !== 200) return err(ms(r.body.error), r.status)
       return NextResponse.json({ ok: true, message: 'Pekerja baru ditambah.', staff: await loadStaff() })
     }

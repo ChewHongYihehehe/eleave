@@ -234,7 +234,7 @@ function Holidays({ data, busy, act }: ViewProps) {
 
 // ─── 员工 ────────────────────────────────────────────────────────────────────
 
-const EMPTY_NEW = { full_name: '', staffId: '', date_of_commencement: '', employment_type: 'full_time', role: 'staff', holiday_group: 'chinese', whatsapp_phone: '', password: '', ic_number: '' }
+const EMPTY_NEW = { full_name: '', date_of_commencement: '', employment_type: 'full_time', role: 'staff', holiday_group: 'chinese', whatsapp_phone: '', ic_number: '' }
 
 function StaffView({ data, busy, act }: ViewProps) {
   const [openId, setOpenId] = useState<string | null>(null)
@@ -257,12 +257,9 @@ function StaffView({ data, busy, act }: ViewProps) {
               <Field label="Nama penuh"><input value={nw.full_name} onChange={set('full_name')} className={input} /></Field>
               <Field label="Jenis">
                 <select value={nw.employment_type} onChange={set('employment_type')} className={input}>
-                  <option value="full_time">Sepenuh masa (ada cuti, boleh log masuk)</option>
+                  <option value="full_time">Sepenuh masa (ada cuti tahunan & MC)</option>
                   <option value="part_time">Separuh masa (rekod jam sahaja)</option>
                 </select>
-              </Field>
-              <Field label={nw.employment_type === 'full_time' ? 'No. pekerja' : 'No. pekerja (tidak wajib)'} hint={nw.employment_type === 'full_time' ? 'Nombor sahaja, cth. 012. Digunakan untuk log masuk.' : undefined}>
-                <input value={nw.staffId} onChange={set('staffId')} inputMode="numeric" className={input} />
               </Field>
               <Field label="Tarikh mula kerja"><input type="date" value={nw.date_of_commencement} onChange={set('date_of_commencement')} className={input} /></Field>
               <Field label="Kumpulan cuti umum">
@@ -282,11 +279,6 @@ function StaffView({ data, busy, act }: ViewProps) {
               <Field label="Nombor WhatsApp (tidak wajib)" hint="cth. 012-345 6789">
                 <input value={nw.whatsapp_phone} onChange={set('whatsapp_phone')} inputMode="tel" className={input} />
               </Field>
-              {nw.employment_type === 'full_time' && (
-                <Field label="Kata laluan pertama" hint="Sekurang-kurangnya 8 aksara. Pekerja wajib tukar selepas log masuk kali pertama.">
-                  <input type="text" autoComplete="off" value={nw.password} onChange={set('password')} className={input} />
-                </Field>
-              )}
               <Field label="No. IC (tidak wajib)"><input value={nw.ic_number} onChange={set('ic_number')} className={input} /></Field>
               <div className="flex gap-2 px-4 pb-4 pt-2">
                 <button className={btnGhost + ' flex-1'} disabled={busy} onClick={() => { setAdding(false); setNw({ ...EMPTY_NEW }) }}>Batal</button>
