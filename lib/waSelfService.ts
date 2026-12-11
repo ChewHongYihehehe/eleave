@@ -143,14 +143,14 @@ export async function sendMyBalance(to: string, emp: WaEmployee) {
       to,
       card.al.pending > 0
         ? [
-            '📊 *Cuti tahunan*',
+            '*Cuti tahunan*',
             `Baki: ${fmtNum(card.al.balance + card.al.pending)} hari`,
             `Menunggu kelulusan: ${fmtNum(card.al.pending)} hari`,
             `*Boleh mohon lagi: ${fmtNum(card.al.balance)} hari*`,
             '',
             `🏥 Baki MC: ${mcLeft} hari`,
           ].join('\n')
-        : `📊 Boleh mohon lagi: *${fmtNum(card.al.balance)} hari*\n🏥 Baki MC: ${mcLeft} hari`,
+        : `Boleh mohon lagi: *${fmtNum(card.al.balance)} hari*\n🏥 Baki MC: ${mcLeft} hari`,
       buttons,
       undefined,
       signedReportUrl('person', { id: emp.id, year: String(year), view: 'bal' })
