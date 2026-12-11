@@ -276,10 +276,10 @@ function StaffView({ data, busy, act }: ViewProps) {
                   </select>
                 </Field>
               )}
-              <Field label="Nombor WhatsApp (tidak wajib)" hint="cth. 012-345 6789">
+              <Field label="Nombor WhatsApp" hint="cth. 012-345 6789">
                 <input value={nw.whatsapp_phone} onChange={set('whatsapp_phone')} inputMode="tel" className={input} />
               </Field>
-              <Field label="No. IC (tidak wajib)"><input value={nw.ic_number} onChange={set('ic_number')} className={input} /></Field>
+              <Field label="No. IC"><input value={nw.ic_number} onChange={set('ic_number')} className={input} /></Field>
               <div className="flex gap-2 px-4 pb-4 pt-2">
                 <button className={btnGhost + ' flex-1'} disabled={busy} onClick={() => { setAdding(false); setNw({ ...EMPTY_NEW }) }}>Batal</button>
                 <button
