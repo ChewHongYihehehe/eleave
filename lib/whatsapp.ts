@@ -109,8 +109,38 @@ export function waSendText(to: string, text: string): Promise<boolean> {
 }
 
 /** 发图片(用公开链接,WhatsApp 会去抓)。只能在 24 小时对话窗口内用。 */
-export function waSendImage(to: string, link: string, caption?: string): Promise<boolean> {
-  return waPost({ to, type: 'image', image: { link, ...(caption ? { caption: caption.slice(0, 1000) } : {}) } })
+export async function waSendImage(to: string, link: string, caption?: string): Promise<boolean> {
+  return waPost({ to, type: 'image', image: { ...(await imageRef(link)), ...(caption ? { caption: caption.slice(0, 1000) } : {}) } })
+}
+
+/**
+ * 我们自己产生的报表图片(余额、记录、本周…):先在服务器这边拿到「现在」的图,上传给 WhatsApp,用 media id 发。
+ * 原因:如果只给 link,WhatsApp 可能用它缓存过的旧图,结果图片和文字的数字对不上。
+ * 上传失败就退回用 link(至少还有图)。
+ */
+async function imageRef(link: string): Promise<{ id: string } | { link: string }> {
+  const app = (process.env.APP_URL || '').replace(/\/+$/, '')
+  if (!whatsappEnabled() || !app || !link.startsWith(app)) return { link }
+  try {
+    const img = await fetch(link, { cache: 'no-store' })
+    if (!img.ok) return { link }
+    const blob = new Blob([await img.arrayBuffer()], { type: img.headers.get('content-type') || 'image/png' })
+    const form = new FormData()
+    form.append('messaging_product', 'whatsapp')
+    form.append('type', blob.type)
+    form.append('file', blob, 'report.png')
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/${PHONE_NUMBER_ID}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      body: form,
+    })
+    const j = (await res.json().catch(() => ({}))) as { id?: string }
+    if (res.ok && j.id) return { id: j.id }
+    console.error('[whatsapp] media upload failed', res.status, JSON.stringify(j))
+  } catch (err) {
+    console.error('[whatsapp] media upload error', err)
+  }
+  return { link }
 }
 
 /** 发文件(例如 Excel)。只能在 24 小时对话窗口内用。 */
@@ -135,13 +165,14 @@ export function waSendList(to: string, body: string, buttonText: string, rows: {
 }
 
 /** 发最多 3 个按钮的消息。对方按了之后,webhook 收到 interactive.button_reply.id */
-export function waSendButtons(to: string, body: string, buttons: { id: string; title: string }[], footer?: string, headerImageUrl?: string): Promise<boolean> {
+export async function waSendButtons(to: string, body: string, buttons: { id: string; title: string }[], footer?: string, headerImageUrl?: string): Promise<boolean> {
+  const headerImage = headerImageUrl ? await imageRef(headerImageUrl) : null
   return waPost({
     to,
     type: 'interactive',
     interactive: {
       type: 'button',
-      ...(headerImageUrl ? { header: { type: 'image', image: { link: headerImageUrl } } } : {}),
+      ...(headerImage ? { header: { type: 'image', image: headerImage } } : {}),
       body: { text: body.slice(0, 1024) },
       ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
       action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },

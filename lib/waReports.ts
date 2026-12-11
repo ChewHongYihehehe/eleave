@@ -3,6 +3,7 @@ import { supabaseAdmin } from './supabaseAdmin'
 import { normalizeWorkWeek, splitDaysByMonth, LEAVE_TYPE_LABELS, type WorkWeek } from './leaveRules'
 import { buildMonthReport, buildYearReport, type ReportApp, type ReportEmployee, type HoursRow } from './reportData'
 import { malaysiaToday } from './dateUtils'
+import { unstable_noStore as noStore } from 'next/cache'
 import { attachYearCarry } from './yearClose'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -72,6 +73,7 @@ export type ReportAppFull = ReportApp & {
 }
 
 export async function loadReportInputs(year: number, opts: { includeManagers?: boolean } = {}): Promise<ReportInputs> {
+  noStore() // 一定要读最新的资料,不能用 Next 的缓存
   const [empRes, appRes, holRes, hoursRes, wwRes] = await Promise.all([
     supabaseAdmin
       .from('employees')

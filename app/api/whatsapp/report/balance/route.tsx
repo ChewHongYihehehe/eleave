@@ -8,7 +8,7 @@ import { malaysiaToday } from '@/lib/dateUtils'
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
 
 export async function GET(request: NextRequest) {
   const params = verifyReportUrl('balance', new URL(request.url).searchParams)
