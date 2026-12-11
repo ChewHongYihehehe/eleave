@@ -139,7 +139,7 @@ export function personDetailText(inputs: ReportInputs, empId: string): string | 
   const emp = inputs.employees.find((e) => e.id === empId)
   if (!emp) return null
   const yr = buildYearReport(inputs).fullTime.find((r) => r.emp.id === empId)
-  const lines: string[] = [`👤 *${emp.full_name}*${emp.employee_no ? ` (#${emp.employee_no})` : ''}`, `📅 ${inputs.year}`, '']
+  const lines: string[] = [`👤 *${emp.full_name}*`, `📅 ${inputs.year}`, '']
 
   if (!yr) {
     lines.push('Pekerja separuh masa / tiada baki cuti.')
@@ -225,7 +225,7 @@ export function personCard(inputs: ReportInputs, empId: string): PersonCard | nu
 
 /** 图片下面那一行字(通知预览 / 搜索聊天记录时看得到) */
 export function personCaption(c: PersonCard): string {
-  const head = `👤 ${c.name}${c.no ? ` (#${c.no})` : ''}`
+  const head = `👤 ${c.name}`
   if (!c.al) return `${head} · ${c.year}`
   return `${head} · Baki cuti tahunan: *${fmtNum(c.al.balance)} hari*`
 }

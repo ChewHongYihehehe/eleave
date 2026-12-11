@@ -259,7 +259,7 @@ async function handleReportCommand(from: string, text: string, force = false): P
         from,
         `${found.length} pekerja sepadan dengan "${who}". Pilih seorang:${found.length > 10 ? ' (10 yang pertama — taip nama lebih panjang)' : ''}`,
         'Pilih',
-        found.slice(0, 10).map((e) => ({ id: `bal:${e.id}`, title: e.full_name, description: e.employee_no ? `#${e.employee_no}` : undefined }))
+        found.slice(0, 10).map((e) => ({ id: `bal:${e.id}`, title: e.full_name }))
       )
     }
     return true

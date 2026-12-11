@@ -352,7 +352,7 @@ function StaffRow({ s, open, onToggle, busy, act }: { s: Staff; open: boolean; o
         <div className="min-w-0">
           <p className="truncate text-[15px] font-medium text-gray-900">{s.full_name}</p>
           <p className="text-sm text-gray-500">
-            {s.employee_no != null ? `No. ${s.employee_no} · ` : ''}{fullTime ? (s.role === 'manager' ? 'Pengurus' : 'Sepenuh masa') : 'Separuh masa'}
+            {fullTime ? (s.role === 'manager' ? 'Pengurus' : 'Sepenuh masa') : 'Separuh masa'}
             {s.whatsapp_phone ? '' : ' · tiada WhatsApp'}{s.is_owner ? ' · 🔒 dilindungi' : ''}
           </p>
         </div>

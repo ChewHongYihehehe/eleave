@@ -47,7 +47,7 @@ export function renderPersonImage(c: PersonCard, asOf: string): ImageResponse {
             {c.name.length > 40 ? `${c.name.slice(0, 39)}…` : c.name}
           </div>
           <div style={{ fontSize: 20, opacity: 0.85, marginTop: 8 }}>
-            {`${c.no ? `No. ${c.no} · ` : ''}Cuti ${c.year} · setakat ${asOf}`}
+            {`Cuti ${c.year} · setakat ${asOf}`}
           </div>
         </div>
 

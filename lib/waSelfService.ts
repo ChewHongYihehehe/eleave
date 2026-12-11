@@ -412,7 +412,7 @@ export async function sendStaffPicker(to: string, page = 0, purpose: 'bal' | 'ad
   const rows = slice.map((e) => ({
     id: `${purpose}:${e.id}`,
     title: e.full_name.slice(0, 24),
-    description: [e.employee_no ? `#${e.employee_no}` : '', e.employment_type === 'part_time' ? 'sambilan' : ''].filter(Boolean).join(' · ') || undefined,
+    description: e.employment_type === 'part_time' ? 'Sambilan' : undefined,
   }))
   if (p + 1 < pages) rows.push({ id: `staff:${purpose}:p:${p + 1}`, title: 'Seterusnya ▶', description: `Halaman ${p + 2} / ${pages}` })
   else if (p > 0) rows.push({ id: `staff:${purpose}:p:0`, title: '◀ Kembali ke awal', description: undefined })

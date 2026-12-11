@@ -79,7 +79,7 @@ export async function sendAdminStaffActions(to: string, id: string) {
   await waSendButtons(
     to,
     [
-      `👤 *${t.full_name}*${t.employee_no ? ` (#${t.employee_no})` : ''}`,
+      `👤 *${t.full_name}*`,
       `Jenis: ${t.employment_type === 'part_time' ? 'Sambilan' : 'Sepenuh masa'}`,
       `WhatsApp: ${showPhone(t.whatsapp_phone)}`,
       `Status: ${t.is_active ? 'Aktif' : 'Tidak aktif'}`,
