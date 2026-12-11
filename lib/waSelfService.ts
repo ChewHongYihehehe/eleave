@@ -141,16 +141,12 @@ export async function sendMyBalance(to: string, emp: WaEmployee) {
   if (card?.al) {
     const ok = await waSendButtons(
       to,
-      card.al.pending > 0
-        ? [
-            '*Cuti tahunan*',
-            `Baki: ${fmtNum(card.al.balance + card.al.pending)} hari`,
-            `Menunggu kelulusan: ${fmtNum(card.al.pending)} hari`,
-            `*Boleh mohon lagi: ${fmtNum(card.al.balance)} hari*`,
-            '',
-            `🏥 Baki MC: ${mcLeft} hari`,
-          ].join('\n')
-        : `Boleh mohon lagi: *${fmtNum(card.al.balance)} hari*\n🏥 Baki MC: ${mcLeft} hari`,
+      [
+        `Boleh mohon lagi: *${fmtNum(card.al.balance)} hari*`,
+        card.al.pending > 0 ? `(${fmtNum(card.al.pending)} hari masih menunggu kelulusan)` : '',
+        '',
+        `🏥 Baki MC: ${mcLeft} hari`,
+      ].filter((l, i) => l || i === 2).join('\n'),
       buttons,
       undefined,
       signedReportUrl('person', { id: emp.id, year: String(year), view: 'bal' })
