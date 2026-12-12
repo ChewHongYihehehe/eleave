@@ -77,7 +77,7 @@ export async function loadReportInputs(year: number, opts: { includeManagers?: b
   const [empRes, appRes, holRes, hoursRes, wwRes] = await Promise.all([
     supabaseAdmin
       .from('employees')
-      .select('id, employee_no, full_name, date_of_commencement, employment_type, is_active, annual_leave_carry_forward, annual_leave_entitlement_override, role')
+      .select('id, employee_no, full_name, date_of_commencement, employment_type, is_active, annual_leave_carry_forward, annual_leave_entitlement_override, role, exclude_from_reports')
       .order('employee_no', { ascending: true }),
     supabaseAdmin
       .from('leave_applications')
@@ -90,9 +90,9 @@ export async function loadReportInputs(year: number, opts: { includeManagers?: b
     supabaseAdmin.from('app_settings').select('value').eq('key', 'work_week').maybeSingle(),
   ])
   if (empRes.error || appRes.error || holRes.error || hoursRes.error) throw new Error('could not load report data')
-  // 和网站报表页一样:不列负责人
+  // 不列入报表的人用 exclude_from_reports 标记(老板、系统管理员)。HR 就算是经理也要列入。
   const employees0 = ((empRes.data || []) as ReportEmployee[]).filter(
-    (e) => e && (opts.includeManagers || (e.role !== 'manager' && (e.full_name || '').toUpperCase() !== 'CHEW HONG YI'))
+    (e) => e && (opts.includeManagers || !e.exclude_from_reports)
   )
   const employees = await attachYearCarry(supabaseAdmin, year, employees0)
   return {

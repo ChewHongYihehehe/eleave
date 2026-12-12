@@ -25,6 +25,8 @@ export type ReportEmployee = {
   /** 年终结算记录(leave_year_close)里这一年的结转;有的话优先用(看往年报表时才会有) */
   bf_for_year?: number | null
   role?: string
+  /** 不列入报表(老板、系统管理员);HR 当经理也照样列入 */
+  exclude_from_reports?: boolean | null
 }
 
 export type ReportApp = {
