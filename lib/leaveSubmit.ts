@@ -305,8 +305,12 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
     await notifyEmployee(target.id, `📝 <b>Cuti direkodkan untuk anda</b>\nPengurus anda merekodkan ${esc(jenis(leaveType))}:\n${when}\nStatus: diluluskan`)
   } else {
     await notifyManagers('', actor.id, undefined, {
-      template: WA_TEMPLATES.newRequest,
-      params: [target.full_name, `${jenis(leaveType)}, ${when}`, reason ? reason.slice(0, 200) : '-', balanceNote || 'Tekan butang di bawah'],
+      template: WA_TEMPLATES.newRequestV3,
+      params: [target.full_name, jenis(leaveType), when, reason ? reason.slice(0, 200) : '-', balanceNote || '-'],
+      fallback: {
+        template: WA_TEMPLATES.newRequest,
+        params: [target.full_name, `${jenis(leaveType)}, ${when}`, reason ? reason.slice(0, 200) : '-', balanceNote || 'Tekan butang di bawah'],
+      },
       buttonPayloads: [`a:${inserted.id}`, `r:${inserted.id}`],
     })
   }

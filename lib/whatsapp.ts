@@ -22,6 +22,8 @@ export const whatsappEnabled = () => !!(TOKEN && PHONE_NUMBER_ID)
 /** 模板名称(要和在 WhatsApp Manager 里建的模板一模一样) */
 export const WA_TEMPLATES = {
   newRequest: 'leave_new_request_v2',
+  /** 新版批准通知:姓名 / 假别 / 日期 / 原因 / 余额 各一行。审核还没过时自动退回 v2(见 fallback) */
+  newRequestV3: 'leave_new_request_v3',
   cancelRequest: 'leave_cancel_request_v2',
   update: 'leave_update_v2',
   reminder: 'leave_reminder_v2',
@@ -34,6 +36,8 @@ export type WaManagerNotice = {
   params: string[]
   /** 快速回复按钮的回传值,顺序要和模板里按钮的顺序一样,例如 ['a:<id>', 'r:<id>'] */
   buttonPayloads?: string[]
+  /** 主模板发送失败(例如新模板还没审核通过)时改发这个 */
+  fallback?: { template: WaTemplateName; params: string[] }
 }
 
 /**
@@ -265,7 +269,11 @@ export async function waNotifyManagers(notice: WaManagerNotice, excludeEmployeeI
     const targets = (data || []).filter((m) => m.id !== excludeEmployeeId && m.whatsapp_phone)
     console.log('[whatsapp] notify managers:', targets.length, 'with WhatsApp number')
     const results = await Promise.allSettled(
-      targets.map((m) => waSendTemplate(m.whatsapp_phone as string, notice.template, notice.params, notice.buttonPayloads))
+      targets.map(async (m) => {
+        const ok = await waSendTemplate(m.whatsapp_phone as string, notice.template, notice.params, notice.buttonPayloads)
+        if (ok || !notice.fallback) return ok
+        return waSendTemplate(m.whatsapp_phone as string, notice.fallback.template, notice.fallback.params, notice.buttonPayloads)
+      })
     )
     return results.filter((r) => r.status === 'fulfilled' && r.value === true).length
   } catch (err) {
