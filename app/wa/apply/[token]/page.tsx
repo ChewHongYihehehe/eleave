@@ -88,6 +88,14 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null)
   const [done, setDone] = useState<{ summary: string; wa: string } | null>(null)
 
+  // 年假用完了:一打开就改选 MC,年假不出现在选项里
+  useEffect(() => {
+    if (!info) return
+    const a = info.balances.find((b) => b.type === 'annual')
+    if (type === 'annual' && (!a || a.remaining <= 0)) setType('medical')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info])
+
   useEffect(() => {
     fetch(`/api/wa-apply/${encodeURIComponent(params.token)}`, { cache: 'no-store' })
       .then(async (r) => {
@@ -145,6 +153,9 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
     )
   }
 
+  // 年假用完(剩 0 天,已扣待批准的)就不让选年假
+  const annualBal = info.balances.find((b) => b.type === 'annual')
+  const typeOptions = Object.keys(LEAVE_TYPE_LABELS).filter((k) => !(k === 'annual' && (!annualBal || annualBal.remaining <= 0)))
   const bal = info.balances.find((b) => b.type === type)
   const after = bal && days != null ? bal.remaining - days : null
 
@@ -209,7 +220,7 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
       <Card>
         <Row label={t('leaveType')}>
           <select value={type} onChange={(e) => { setType(e.target.value); setMc(null) }} className="max-w-[12rem] appearance-none truncate bg-transparent text-right">
-            {Object.keys(LEAVE_TYPE_LABELS).map((k) => <option key={k} value={k}>{leaveTypeName(k, lang)}</option>)}
+            {typeOptions.map((k) => <option key={k} value={k}>{leaveTypeName(k, lang)}</option>)}
           </select>
           <Icon d={EI.chevronR} size={16} className="shrink-0 text-gray-300" />
         </Row>
