@@ -207,7 +207,7 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
         .reduce((sum, a) => sum + daysInYear(a, year, holidayDates, workWeek), 0)
       const requested = daysInYear(newSpan, year, holidayDates, workWeek)
       if (!balanceNote && requested > 0) {
-        balanceNote = `Baki ${jenis(leaveType)}: ${n1(Math.max(entitled - used, 0))} hari, selepas diluluskan: ${n1(Math.max(entitled - used - requested, 0))} hari`
+        balanceNote = `Baki ${n1(Math.max(entitled - used, 0))} hari → ${n1(Math.max(entitled - used - requested, 0))} hari jika diluluskan`
       }
       if (requested > 0 && used + requested > entitled) {
         const label = LEAVE_TYPE_LABELS[leaveType]
@@ -226,7 +226,7 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
     const usedUnpaid = existingRows
       .filter((a) => a.leave_type === 'unpaid')
       .reduce((sum, a) => sum + daysInYear(a, y, holidayDates, workWeek), 0)
-    balanceNote = `Tanpa gaji ${y} sebelum ini: ${n1(usedUnpaid)} hari`
+    balanceNote = `Tanpa gaji tahun ini: ${n1(usedUnpaid)} hari (sebelum permohonan ini)`
   }
 
   // ─── Insert ──────────────────────────────────────────────────────────────
@@ -306,7 +306,7 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
   } else {
     await notifyManagers('', actor.id, undefined, {
       template: WA_TEMPLATES.newRequest,
-      params: [target.full_name, `${jenis(leaveType)}, ${when}${balanceNote ? ` · ${balanceNote}` : ''}`, reason ? reason.slice(0, 200) : '-', 'Tekan butang di bawah'],
+      params: [target.full_name, `${jenis(leaveType)}, ${when}`, reason ? reason.slice(0, 200) : '-', balanceNote || 'Tekan butang di bawah'],
       buttonPayloads: [`a:${inserted.id}`, `r:${inserted.id}`],
     })
   }
