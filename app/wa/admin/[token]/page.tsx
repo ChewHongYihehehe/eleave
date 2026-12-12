@@ -16,7 +16,7 @@ type Staff = {
   date_of_commencement: string | null; holiday_group: 'chinese' | 'malay'; annual_leave_carry_forward: number | null
   annual_leave_entitlement_override: number | null; whatsapp_phone: string | null; is_active: boolean; is_owner: boolean | null
 }
-type HoursRow = { id: string; full_name: string; employee_no: number | null; hours: number }
+type HoursRow = { id: string; full_name: string; employee_no: number | null; hours: number; unit?: 'hours' | 'days' }
 type Data = {
   kind: Kind; all?: boolean; name: string; today: string
   holidays?: Holiday[]; staff?: Staff[]; workWeek?: Record<number, number>
@@ -259,6 +259,7 @@ function StaffView({ data, busy, act }: ViewProps) {
                 <select value={nw.employment_type} onChange={set('employment_type')} className={input}>
                   <option value="full_time">Sepenuh masa (ada cuti tahunan & MC)</option>
                   <option value="part_time">Separuh masa (rekod jam sahaja)</option>
+                  <option value="daily">Gaji harian (rekod hari bekerja)</option>
                 </select>
               </Field>
               <Field label="Tarikh mula kerja"><input type="date" value={nw.date_of_commencement} onChange={set('date_of_commencement')} className={input} /></Field>
@@ -420,7 +421,8 @@ function HoursView({ data, busy, act, reload }: ViewProps & { reload: (qs?: stri
     if (m > 12) { m = 1; y++ }
     reload(`?year=${y}&month=${m}`)
   }
-  const total = rows.reduce((s, r) => s + (Number(vals[r.id]) || 0), 0)
+  const total = rows.filter((r) => r.unit !== 'days').reduce((s, r) => s + (Number(vals[r.id]) || 0), 0)
+  const totalDays = rows.filter((r) => r.unit === 'days').reduce((s, r) => s + (Number(vals[r.id]) || 0), 0)
 
   return (
     <>
@@ -441,7 +443,7 @@ function HoursView({ data, busy, act, reload }: ViewProps & { reload: (qs?: stri
                 onChange={(e) => setVals((v) => ({ ...v, [r.id]: e.target.value }))}
                 className="w-20 rounded-lg border border-gray-200 px-2 py-2 text-right text-[15px] focus:border-brand focus:outline-none"
               />
-              <span className="text-sm text-gray-400">jam</span>
+              <span className="w-8 text-sm text-gray-400">{r.unit === 'days' ? 'hari' : 'jam'}</span>
               <button
                 disabled={busy || !changed}
                 onClick={() => act({ action: 'save', employee_id: r.id, year, month, hours: vals[r.id] ?? '' })}
@@ -453,11 +455,11 @@ function HoursView({ data, busy, act, reload }: ViewProps & { reload: (qs?: stri
         {rows.length > 0 && (
           <div className="flex justify-between border-t border-gray-100 px-4 py-3 text-sm">
             <span className="text-gray-500">Jumlah bulan ini</span>
-            <span className="font-semibold text-gray-900">{Number(total.toFixed(2))} jam</span>
+            <span className="font-semibold text-gray-900">{Number(total.toFixed(2))} jam{totalDays > 0 ? ` · ${Number(totalDays.toFixed(1))} hari` : ''}</span>
           </div>
         )}
       </Card>
-      <p className="mx-4 mt-2 text-xs text-gray-400">Isi jumlah jam sebulan untuk setiap pekerja separuh masa. Kosongkan / 0 untuk padam.</p>
+      <p className="mx-4 mt-2 text-xs text-gray-400">Isi jumlah jam sebulan (atau hari bekerja untuk pekerja gaji harian). Kosongkan / 0 untuk padam.</p>
     </>
   )
 }

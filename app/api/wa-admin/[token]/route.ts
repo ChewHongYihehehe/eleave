@@ -76,7 +76,7 @@ async function loadStaff() {
 async function loadHours(year: number, month: number) {
   const { data: emps } = await supabaseAdmin
     .from('employees')
-    .select('id, full_name, employee_no')
+    .select('id, full_name, employee_no, pay_basis')
     .eq('employment_type', 'part_time')
     .eq('is_active', true)
     .order('full_name', { ascending: true })
@@ -91,6 +91,7 @@ async function loadHours(year: number, month: number) {
     full_name: e.full_name,
     employee_no: e.employee_no,
     hours: Number(byEmp.get(e.id)?.total_hours ?? 0),
+    unit: (e.pay_basis === 'daily' ? 'days' : 'hours') as 'days' | 'hours',
   }))
 }
 
@@ -247,8 +248,9 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     const hours = body.hours === '' || body.hours == null ? 0 : Number(body.hours)
     if (!(year >= 2000 && year <= 2100) || !(month >= 1 && month <= 12)) return err('Bulan tidak sah.')
     if (!Number.isFinite(hours) || hours < 0 || hours > 744) return err('Sila isi jam yang betul (0 – 744).')
-    const { data: emp } = await supabaseAdmin.from('employees').select('id, employment_type').eq('id', empId).maybeSingle()
+    const { data: emp } = await supabaseAdmin.from('employees').select('id, employment_type, pay_basis').eq('id', empId).maybeSingle()
     if (!emp || emp.employment_type !== 'part_time') return err('Pekerja sambilan tidak dijumpai.', 404)
+    if (emp.pay_basis === 'daily' && hours > 31) return err('Sila isi hari bekerja yang betul (0 – 31).')
     const { error } = hours <= 0
       ? await supabaseAdmin.from('monthly_work_hours').delete().eq('employee_id', empId).eq('year', year).eq('month', month)
       : await supabaseAdmin.from('monthly_work_hours').upsert({ employee_id: empId, year, month, total_hours: hours }, { onConflict: 'employee_id,year,month' })

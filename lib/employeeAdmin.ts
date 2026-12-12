@@ -39,7 +39,9 @@ export async function createEmployee(actorId: string, body: Record<string, unkno
   void actorId
   const full_name = String(body.full_name ?? '').trim()
   const date_of_commencement = String(body.date_of_commencement ?? '')
-  const employment_type = body.employment_type === 'part_time' ? 'part_time' : 'full_time'
+  // 'daily' = 日薪兼职(记工作天数),在资料库里一样是 part_time,另外标 pay_basis
+  const employment_type = body.employment_type === 'part_time' || body.employment_type === 'daily' ? 'part_time' : 'full_time'
+  const pay_basis = body.employment_type === 'daily' ? 'daily' : 'hourly'
   const staffIdRaw = body.staffId == null ? '' : String(body.staffId).trim()
   const password = body.password == null ? '' : String(body.password)
   // 公假组别:华人 / 马来(决定哪些公假算他的假期);没填就当华人
@@ -88,6 +90,7 @@ export async function createEmployee(actorId: string, body: Record<string, unkno
         full_name,
         date_of_commencement,
         employment_type,
+        pay_basis,
         role: employment_type === 'part_time' ? 'staff' : body.role === 'manager' ? 'manager' : 'staff', // 兼职一律是 staff
         holiday_group,
         ...icFields,

@@ -77,7 +77,7 @@ export async function loadReportInputs(year: number, opts: { includeManagers?: b
   const [empRes, appRes, holRes, hoursRes, wwRes] = await Promise.all([
     supabaseAdmin
       .from('employees')
-      .select('id, employee_no, full_name, date_of_commencement, employment_type, is_active, annual_leave_carry_forward, annual_leave_entitlement_override, role, exclude_from_reports')
+      .select('id, employee_no, full_name, date_of_commencement, employment_type, is_active, annual_leave_carry_forward, annual_leave_entitlement_override, role, exclude_from_reports, pay_basis')
       .order('employee_no', { ascending: true }),
     supabaseAdmin
       .from('leave_applications')
@@ -479,10 +479,16 @@ export async function buildMonthWorkbook(inputs: ReportInputs, month: number): P
     const c4 = [
       { header: 'No', key: 'no', width: 6 },
       { header: 'Name', key: 'name', width: 32 },
+      { header: 'Pay', key: 'pay', width: 10 },
       { header: `Hours\n${label}`, key: 'hours', width: 12, num: true },
+      { header: `Days worked\n${label}`, key: 'days', width: 13, num: true },
     ]
-    setup(s4, `Part-time Hours ${label}`, c4)
-    for (const r of mr.partTime) s4.addRow({ no: r.emp.employee_no ?? '', name: r.emp.full_name, hours: r.hours ?? 'Not entered' })
+    setup(s4, `Part-time Hours / Days ${label}`, c4)
+    for (const r of mr.partTime) {
+      const daily = r.emp.pay_basis === 'daily'
+      const v = r.hours ?? 'Not entered'
+      s4.addRow({ no: r.emp.employee_no ?? '', name: r.emp.full_name, pay: daily ? 'Daily' : 'Hourly', hours: daily ? '' : v, days: daily ? v : '' })
+    }
     border(s4, 5, c4.length)
   }
 

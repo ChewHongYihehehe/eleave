@@ -27,6 +27,8 @@ export type ReportEmployee = {
   role?: string
   /** 不列入报表(老板、系统管理员);HR 当经理也照样列入 */
   exclude_from_reports?: boolean | null
+  /** 兼职:hourly = 记工时,daily = 日薪,记工作天数(存在 monthly_work_hours.total_hours) */
+  pay_basis?: string | null
 }
 
 export type ReportApp = {
