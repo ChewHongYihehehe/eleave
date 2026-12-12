@@ -190,6 +190,9 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
     }, { status: 400 })
   }
 
+  // 给经理看的余额(放进批准通知里,帮他决定批不批)
+  const n1 = (x: number) => String(Number(x.toFixed(1)))
+  let balanceNote = ''
   if (leaveType !== 'unpaid') {
     const newSpan: LeaveSpan = { leave_type: leaveType, start_date: startDate, end_date: actualEndDate, is_half_day: isHalfDay, total_days: totalDays }
     for (const year of spanYears) {
@@ -203,6 +206,9 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
         .filter((a) => a.leave_type === leaveType)
         .reduce((sum, a) => sum + daysInYear(a, year, holidayDates, workWeek), 0)
       const requested = daysInYear(newSpan, year, holidayDates, workWeek)
+      if (!balanceNote && requested > 0) {
+        balanceNote = `Baki ${jenis(leaveType)}: ${n1(Math.max(entitled - used, 0))} hari, selepas diluluskan: ${n1(Math.max(entitled - used - requested, 0))} hari`
+      }
       if (requested > 0 && used + requested > entitled) {
         const label = LEAVE_TYPE_LABELS[leaveType]
         const remaining = Math.max(entitled - used, 0).toFixed(1)
@@ -213,6 +219,14 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
         }, { status: 400 })
       }
     }
+  }
+
+  if (leaveType === 'unpaid') {
+    const y = spanYears[0]
+    const usedUnpaid = existingRows
+      .filter((a) => a.leave_type === 'unpaid')
+      .reduce((sum, a) => sum + daysInYear(a, y, holidayDates, workWeek), 0)
+    balanceNote = `Tanpa gaji ${y} sebelum ini: ${n1(usedUnpaid)} hari`
   }
 
   // ─── Insert ──────────────────────────────────────────────────────────────
@@ -292,7 +306,7 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
   } else {
     await notifyManagers('', actor.id, undefined, {
       template: WA_TEMPLATES.newRequest,
-      params: [target.full_name, `${jenis(leaveType)}, ${when}`, reason ? reason.slice(0, 200) : '-', 'Tekan butang di bawah'],
+      params: [target.full_name, `${jenis(leaveType)}, ${when}${balanceNote ? ` · ${balanceNote}` : ''}`, reason ? reason.slice(0, 200) : '-', 'Tekan butang di bawah'],
       buttonPayloads: [`a:${inserted.id}`, `r:${inserted.id}`],
     })
   }
