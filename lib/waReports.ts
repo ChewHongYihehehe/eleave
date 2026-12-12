@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'crypto'
 import { supabaseAdmin } from './supabaseAdmin'
 import { normalizeWorkWeek, splitDaysByMonth, LEAVE_TYPE_LABELS, type WorkWeek } from './leaveRules'
-import { buildMonthReport, buildYearReport, type ReportApp, type ReportEmployee, type HoursRow } from './reportData'
+import { buildMonthReport, buildYearReport, isImported, monthLabel, type ReportApp, type ReportEmployee, type HoursRow } from './reportData'
 import { malaysiaToday } from './dateUtils'
 import { unstable_noStore as noStore } from 'next/cache'
 import { attachYearCarry } from './yearClose'
@@ -164,7 +164,7 @@ export function personDetailText(inputs: ReportInputs, empId: string): string | 
     lines.push('', '*Terkini*')
     for (const a of recent) {
       const type = TYPE_SHORT[a.leave_type] ?? a.leave_type
-      const range = a.start_date === a.end_date ? a.start_date : `${a.start_date} → ${a.end_date}`
+      const range = isImported(a.remarks) ? monthLabel(a.start_date) : a.start_date === a.end_date ? a.start_date : `${a.start_date} → ${a.end_date}`
       const st = a.status === 'pending' ? ' ⏳' : a.cancellation_status === 'requested' ? ' ↩️' : ''
       lines.push(`• ${range} · ${type} · ${fmtNum(Number(a.total_days))} hari${st}`)
     }
@@ -184,7 +184,7 @@ export type PersonCard = {
   unpaid?: number
   other?: number
   replacement?: number
-  records: { start: string; end: string; type: string; days: number; half: string | null; status: 'approved' | 'pending' | 'cancel_req' }[]
+  records: { start: string; end: string; type: string; days: number; half: string | null; status: 'approved' | 'pending' | 'cancel_req'; noDate?: boolean }[]
 }
 
 const TYPE_SHORT: Record<string, string> = {
@@ -209,6 +209,7 @@ export function personCard(inputs: ReportInputs, empId: string): PersonCard | nu
       type: TYPE_SHORT[a.leave_type] ?? a.leave_type,
       days: Number(a.total_days),
       half: a.is_half_day ? (a.half_day_period === 'pm' ? 'PM' : 'AM') : null,
+      noDate: isImported(a.remarks),
       status: (a.status === 'pending' ? 'pending' : a.cancellation_status === 'requested' ? 'cancel_req' : 'approved') as PersonCard['records'][number]['status'],
     }))
   if (!yr) return { name: emp.full_name, no: emp.employee_no, year: inputs.year, partTime: true, records }
@@ -428,19 +429,20 @@ export async function buildMonthWorkbook(inputs: ReportInputs, month: number): P
   lines.sort((x, y) => x.a.start_date.localeCompare(y.a.start_date) || x.r.emp.full_name.localeCompare(y.r.emp.full_name))
   for (const { r, a, days } of lines) {
     const isMc = a.leave_type === 'medical'
+    const imported = isImported(a.remarks)
     const row = s3.addRow({
       no: r.emp.employee_no ?? '', name: r.emp.full_name,
       type: LEAVE_TYPE_LABELS[a.leave_type] ?? a.leave_type,
-      from: toDate(a.start_date), to: toDate(a.end_date),
-      half: a.is_half_day ? (a.half_day_period === 'pm' ? 'PM' : 'AM') : '',
+      from: imported ? null : toDate(a.start_date), to: imported ? null : toDate(a.end_date),
+      half: imported ? '' : a.is_half_day ? (a.half_day_period === 'pm' ? 'PM' : 'AM') : '',
       days, total: Number(a.total_days),
-      mcslip: isMc ? (a.mc_attachment_path ? 'Yes' : 'MISSING') : '',
+      mcslip: isMc && !imported ? (a.mc_attachment_path ? 'Yes' : 'MISSING') : '',
       reason: a.reason || '',
-      applied: toDate(a.created_at), by: a.approved_by ? names[a.approved_by] ?? '' : '', on: toDate(a.approved_at),
-      note: a.cancellation_status === 'requested' ? 'Cancellation requested' : '',
+      applied: imported ? null : toDate(a.created_at), by: imported ? '' : a.approved_by ? names[a.approved_by] ?? '' : '', on: imported ? null : toDate(a.approved_at),
+      note: imported ? 'From HR Excel (no dates)' : a.cancellation_status === 'requested' ? 'Cancellation requested' : '',
     })
     row.getCell('reason').alignment = { wrapText: true, vertical: 'top' }
-    if (isMc && !a.mc_attachment_path) row.getCell('mcslip').font = { bold: true, color: { argb: 'FFC62828' } }
+    if (isMc && !imported && !a.mc_attachment_path) row.getCell('mcslip').font = { bold: true, color: { argb: 'FFC62828' } }
   }
   if (lines.length === 0) s3.addRow({ name: `No approved leave in ${label}.` })
   border(s3, 5, c3.length)

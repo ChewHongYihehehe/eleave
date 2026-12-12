@@ -64,7 +64,7 @@ export function renderRecordsImage(r: MyRecords, asOf: string): ImageResponse {
               {r.rows.map((x, i) => {
                 const s = STATUS[x.status] ?? STATUS.cancelled
                 const faded = x.status === 'cancelled' || x.status === 'rejected'
-                const date = x.start === x.end ? `${dmy(x.start)}${x.half ? ` (${x.half})` : ''}` : `${dm(x.start)} – ${dmy(x.end)}`
+                const date = x.noDate ? `${MONTHS[Number(x.start.slice(5, 7)) - 1]} ${x.start.slice(0, 4)}` : x.start === x.end ? `${dmy(x.start)}${x.half ? ` (${x.half})` : ''}` : `${dm(x.start)} – ${dmy(x.end)}`
                 return (
                   <div key={i} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: rowH(x), borderTop: '1px solid #eef2f6', background: i % 2 ? '#fafcff' : '#fff' }}>
                     <div style={{ display: 'flex', alignItems: 'center', color: faded ? '#94a3b8' : '#0f172a' }}>

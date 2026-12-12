@@ -10,7 +10,7 @@ const d = (iso: string) => {
   return `${day} ${MONTHS[m - 1]}`
 }
 const range = (r: PersonCard['records'][number]) =>
-  r.start === r.end ? `${d(r.start)}${r.half ? ` (${r.half})` : ''}` : `${d(r.start)} – ${d(r.end)}`
+  r.noDate ? `${MONTHS[Number(r.start.slice(5, 7)) - 1]} ${r.start.slice(0, 4)}` : r.start === r.end ? `${d(r.start)}${r.half ? ` (${r.half})` : ''}` : `${d(r.start)} – ${d(r.end)}`
 
 const STATUS = {
   approved: { label: 'Lulus', bg: '#e8f5ec', fg: '#1b7f3b' },

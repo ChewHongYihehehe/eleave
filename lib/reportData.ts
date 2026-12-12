@@ -41,6 +41,14 @@ export type ReportApp = {
   remarks?: string | null
 }
 
+/** 从 HR 旧 Excel 导入的记录:只有「月份 + 天数」是真的,日期是占位的 —— 显示时只写月份,不写日期 */
+export const isImported = (remarks?: string | null) =>
+  typeof remarks === 'string' && (remarks.startsWith('Historical import') || remarks === 'Rekod dari Excel HR')
+
+const MY_MONTHS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis']
+/** "2026-09-01" → "Sep 2026" */
+export const monthLabel = (iso: string) => `${MY_MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`
+
 export type HoursRow = { employee_id: string; month: number; total_hours: number }
 
 const pad = (n: number) => String(n).padStart(2, '0')

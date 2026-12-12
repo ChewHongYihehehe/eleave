@@ -1,6 +1,7 @@
 import { supabaseAdmin } from './supabaseAdmin'
 import { normalizeWorkWeek, DEFAULT_WORK_WEEK, type WorkWeek } from './leaveRules'
 import { parseLocalDate, toLocalDateStr } from './dateUtils'
+import { isImported } from './reportData'
 
 // 「我的记录」图片、「本周谁请假」周历图片要的资料。
 
@@ -14,6 +15,8 @@ export type RecordRow = {
   half: string | null
   status: 'approved' | 'pending' | 'rejected' | 'cancelled' | 'cancel_req'
   note: string
+  /** 从 HR Excel 导入:只显示月份 */
+  noDate?: boolean
 }
 export type MyRecords = { name: string; no: number | null; rows: RecordRow[]; total: number }
 
@@ -32,11 +35,12 @@ export async function loadMyRecords(empId: string, limit = 15): Promise<MyRecord
     const status: RecordRow['status'] =
       a.status === 'approved' && a.cancellation_status === 'requested' ? 'cancel_req' : a.status
     let note = ''
-    if (a.status === 'rejected' && a.remarks) note = String(a.remarks)
+    if (a.status === 'rejected' && a.remarks && !isImported(a.remarks)) note = String(a.remarks)
     else if (a.cancellation_decision_reason) note = `Cancel declined: ${a.cancellation_decision_reason}`
     return {
       start: a.start_date, end: a.end_date, type: a.leave_type, days: Number(a.total_days),
       half: a.is_half_day ? (a.half_day_period === 'pm' ? 'PM' : 'AM') : null, status, note,
+      noDate: a.status === 'approved' && isImported(a.remarks),
     }
   })
   return { name: emp.full_name, no: emp.employee_no, rows, total: count ?? rows.length }
