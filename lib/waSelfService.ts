@@ -17,12 +17,12 @@ import { BULAN, HARI, STATUS, T, jenis } from './waText'
 // 所有回复都是"对方先发消息",在 24 小时对话窗口内,不收费。
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type WaEmployee = ActorEmployee & { employee_no: number | null; is_owner: boolean | null }
+export type WaEmployee = ActorEmployee & { employee_no: number | null; is_owner: boolean | null; nickname?: string | null }
 
 export async function findEmployeeByPhone(phone: string): Promise<WaEmployee | null> {
   const { data } = await supabaseAdmin
     .from('employees')
-    .select(`${ACTOR_COLUMNS}, employee_no, is_owner`)
+    .select(`${ACTOR_COLUMNS}, employee_no, is_owner, nickname`)
     .eq('whatsapp_phone', phone)
     .maybeSingle()
   if (!data || data.is_active === false) return null
@@ -84,7 +84,7 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
     )
   }
   if (emp.is_owner) rows.push({ id: 'm:admin', title: '⚙️ Tetapan', description: 'Pekerja, cuti umum, jam sambilan, hari bekerja' })
-  await waSendList(to, `🤖 *E-Leave*\nHai ${emp.full_name} 👋\n\nTekan *Menu* dan pilih.`, 'Menu', rows)
+  await waSendList(to, `🤖 *E-Leave*\nHai ${emp.nickname?.trim() || emp.full_name} 👋\n\nTekan *Menu* dan pilih.`, 'Menu', rows)
 }
 
 export async function sendManagerMenu(to: string) {

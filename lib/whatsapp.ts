@@ -235,11 +235,11 @@ export async function waNotifyEmployee(employeeId: string, html: string): Promis
   try {
     const { data, error } = await supabaseAdmin
       .from('employees')
-      .select('full_name, whatsapp_phone, is_active')
+      .select('full_name, nickname, whatsapp_phone, is_active')
       .eq('id', employeeId)
       .maybeSingle()
     if (error || !data || data.is_active === false || !data.whatsapp_phone) return
-    await waSendTemplate(data.whatsapp_phone, WA_TEMPLATES.update, [data.full_name, htmlToWhatsApp(html).replace(/\*/g, '')])
+    await waSendTemplate(data.whatsapp_phone, WA_TEMPLATES.update, [data.nickname?.trim() || data.full_name, htmlToWhatsApp(html).replace(/\*/g, '')])
   } catch (err) {
     console.error('[whatsapp] waNotifyEmployee error', err)
   }
