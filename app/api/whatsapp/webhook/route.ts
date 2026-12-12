@@ -10,7 +10,7 @@ import { findEmployees, undecidedInMonth, loadReportInputs, parseMonthArg, perso
 import {
   findEmployeeByPhone, sendMenu, sendManagerMenu, sendApplyForm, sendMyBalance, sendMyRecords,
   sendPending, sendWhoIsOff, EMP_LIST_RE, EMP_CONFIRM_RE, type WaEmployee,
-  sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE,
+  sendStaffPicker, sendReportChoice, STAFF_PAGE_RE, REPORT_RE, sendRecordForm,
 } from '@/lib/waSelfService'
 import {
   isOwner, sendAdminMenu, sendAdminStaffPicker, sendAdminStaffActions, askNewPhone, handleAdminText, askStopConfirm, doStop,
@@ -164,6 +164,7 @@ async function handleMessage(msg: any) {
 
     if (manager) {
       if (choice === 'm:pending') return sendPending(from, emp)
+      if (choice === 'm:recmc') return sendRecordForm(from, emp)
       if (choice === 'm:mgr') return sendManagerMenu(from)
       if (choice === 'm:today') return sendWhoIsOff(from, 'today')
       if (choice === 'm:week') return sendWhoIsOff(from, 'week')

@@ -20,6 +20,8 @@ type Info = {
   holidayDates: string[]
   workWeek: WorkWeek
   balances: { type: string; total: number; remaining: number }[]
+  /** 只有经理会拿到:可以替这些员工登记 */
+  staff?: { id: string; name: string }[]
 }
 
 const fmtNum = (n: number) => String(Number(n.toFixed(1)))
@@ -86,7 +88,9 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [pickerTarget, setPickerTarget] = useState<'start' | 'end' | null>(null)
-  const [done, setDone] = useState<{ summary: string; wa: string } | null>(null)
+  const [done, setDone] = useState<{ summary: string; wa: string; recorded?: boolean } | null>(null)
+  // 经理替员工登记:选中的员工 id('' = 自己申请)
+  const [forId, setForId] = useState('')
 
   // 年假用完了:一打开就改选 MC,年假不出现在选项里
   useEffect(() => {
@@ -128,9 +132,9 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
           <div className="text-4xl">{done ? '✅' : '⚠️'}</div>
           {done ? (
             <>
-              <p className="mt-3 text-lg font-semibold text-gray-900">{x('doneTitle')}</p>
+              <p className="mt-3 text-lg font-semibold text-gray-900">{done.recorded ? 'Cuti direkodkan' : x('doneTitle')}</p>
               <p className="mt-2 text-[15px] text-gray-700">{done.summary}</p>
-              <p className="mt-3 text-sm text-gray-500">{x('doneBody')}</p>
+              <p className="mt-3 text-sm text-gray-500">{done.recorded ? 'Status: diluluskan. Pekerja akan dimaklumkan melalui WhatsApp.' : x('doneBody')}</p>
             </>
           ) : (
             <p className="mt-3 text-[15px] text-gray-700">{x(fatal!.key)}</p>
@@ -155,8 +159,9 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
 
   // 年假用完(剩 0 天,已扣待批准的)就不让选年假
   const annualBal = info.balances.find((b) => b.type === 'annual')
-  const typeOptions = Object.keys(LEAVE_TYPE_LABELS).filter((k) => !(k === 'annual' && (!annualBal || annualBal.remaining <= 0)))
-  const bal = info.balances.find((b) => b.type === type)
+  const typeOptions = forId ? Object.keys(LEAVE_TYPE_LABELS) : Object.keys(LEAVE_TYPE_LABELS).filter((k) => !(k === 'annual' && (!annualBal || annualBal.remaining <= 0)))
+  // 替别人登记时不显示自己的余额(服务器会用那位员工的额度检查)
+  const bal = forId ? undefined : info.balances.find((b) => b.type === type)
   const after = bal && days != null ? bal.remaining - days : null
 
   async function submit() {
@@ -172,13 +177,14 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
     fd.set('is_half_day', String(half))
     fd.set('half_day_period', period)
     fd.set('reason', reason)
+    if (forId) fd.set('employee_id', forId)
     if (type === 'medical' && mc) fd.set('mc', mc)
     try {
       const r = await fetch(`/api/wa-apply/${encodeURIComponent(params.token)}`, { method: 'POST', body: fd })
       const j = await r.json().catch(() => ({}))
       if (r.status === 410) return setFatal({ key: j.reason === 'expired' || j.reason === 'used' || j.reason === 'inactive' ? j.reason : 'invalid', wa: info!.companyWa })
       if (!r.ok) return setError(j.error || x('failed'))
-      setDone({ summary: j.summary, wa: j.companyWa || info!.companyWa })
+      setDone({ summary: j.summary, wa: j.companyWa || info!.companyWa, recorded: !!j.recorded })
     } catch {
       setError(x('failed'))
     } finally {
@@ -197,10 +203,26 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
       <div className="mx-4 mt-3 flex items-center justify-between gap-3">
         <p className="truncate text-sm text-gray-500">{info.name}</p>
       </div>
+      {info.staff && info.staff.length > 0 && (
+        <div className="mx-4 mt-2 rounded-xl bg-white px-4 py-3 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[15px] text-gray-700">Untuk</span>
+            <select
+              value={forId}
+              onChange={(e) => { setForId(e.target.value); if (e.target.value) { setType('medical'); setMc(null) } }}
+              className="max-w-[14rem] truncate bg-transparent text-right text-[15px] font-medium text-gray-900"
+            >
+              <option value="">Saya sendiri</option>
+              {info.staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          {forId && <p className="mt-1.5 text-xs text-gray-500">Rekod untuk pekerja: tarikh lepas dibenarkan dan terus diluluskan. Gambar MC yang pekerja sudah hantar akan dilampirkan secara automatik.</p>}
+        </div>
+      )}
       {/* 一打开就看到余额(已扣掉待批准的) */}
       {(() => {
         const show = info.balances.filter((b) => b.type === 'annual' || b.type === 'medical' || b.type === type)
-        if (show.length === 0) return null
+        if (show.length === 0 || forId) return null
         const label = (k: string) => (k === 'annual' ? 'Cuti tahunan' : k === 'medical' ? 'Cuti sakit (MC)' : leaveTypeName(k, lang))
         return (
           <div className="mx-4 mt-2 rounded-xl bg-[#e8f5ec] px-4 py-3">
@@ -304,7 +326,7 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
         open={pickerTarget === 'start'}
         title={t('startDate')}
         value={start}
-        min={today}
+        min={forId ? undefined : today}
         holidayDates={holidayDates}
         lang={lang}
         onSelect={(date) => { setStart(date); if (end && date > end) setEnd(date) }}
@@ -314,7 +336,7 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
         open={pickerTarget === 'end'}
         title={t('endDate')}
         value={end}
-        min={start || today}
+        min={start || (forId ? undefined : today)}
         holidayDates={holidayDates}
         lang={lang}
         onSelect={(date) => setEnd(date)}

@@ -229,6 +229,24 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
     balanceNote = `Tanpa gaji tahun ini: ${n1(usedUnpaid)} hari (sebelum permohonan ini)`
   }
 
+  // 员工之前已经在 WhatsApp 发了 MC(当时还没有病假记录):登记病假时自动附上最近那张
+  let pendingMcId: string | null = null
+  if (leaveType === 'medical' && !mcAttachmentPath) {
+    const { data: pm } = await supabaseAdmin
+      .from('pending_mc_uploads')
+      .select('id, path')
+      .eq('employee_id', target.id)
+      .is('used_at', null)
+      .gte('created_at', new Date(Date.now() - 30 * 86400000).toISOString())
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (pm && String(pm.path).startsWith(`${target.id}/`)) {
+      mcAttachmentPath = String(pm.path)
+      pendingMcId = String(pm.id)
+    }
+  }
+
   // ─── Insert ──────────────────────────────────────────────────────────────
   type InsertRow = {
     employee_id: string
@@ -274,6 +292,9 @@ export async function submitLeave(actor: ActorEmployee, body: Record<string, unk
 
   if (insertError) {
     return res({ error: `Could not save: ${insertError.message}` }, { status: 400 })
+  }
+  if (pendingMcId) {
+    await supabaseAdmin.from('pending_mc_uploads').update({ used_at: new Date().toISOString() }).eq('id', pendingMcId)
   }
 
   if (isRecordMode) {

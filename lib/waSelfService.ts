@@ -80,6 +80,7 @@ export async function sendMenu(to: string, emp: WaEmployee | null) {
     const n = await waitingCount(emp.id)
     rows.push(
       { id: 'm:pending', title: '⏳ Menunggu kelulusan', description: n > 0 ? `${n} permohonan menunggu` : 'Tiada yang menunggu' },
+      { id: 'm:recmc', title: '🏥 Rekod MC pekerja', description: 'Rekod cuti sakit untuk pekerja' },
       { id: 'm:mgr', title: '👔 Menu pengurus', description: 'Minggu ini, baki pekerja, laporan' }
     )
   }
@@ -95,6 +96,21 @@ export async function sendManagerMenu(to: string) {
     { id: 'm:staff', title: '🔎 Butiran seorang', description: 'Baki & rekod seorang pekerja' },
     { id: 'm:report', title: '📄 Laporan bulanan', description: 'Fail Excel untuk HR' },
   ])
+}
+
+// ─── 经理替员工登记(主要是 MC:员工口头说,HR 来登记) ─────────────────────────
+
+export async function sendRecordForm(to: string, emp: WaEmployee) {
+  const url = await createApplyLink(emp.id)
+  const ok =
+    !!url &&
+    (await waSendLinkButton(
+      to,
+      '🏥 *Rekod MC pekerja*\n\nPilih pekerja dan tarikh (tarikh lepas dibenarkan). Cuti yang direkod terus diluluskan.\nJika pekerja sudah hantar gambar MC, ia akan dilampirkan secara automatik.\n\nPautan sah selama 30 minit.',
+      'Buka borang',
+      url
+    ))
+  if (!ok) await waSendText(to, T.gagal)
 }
 
 // ─── 请假:只用网页表格(专属链接,不用登录) ────────────────────────────────

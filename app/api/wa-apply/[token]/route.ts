@@ -57,6 +57,10 @@ function toMalay(err: string | undefined): string {
   if (!err) return 'Gagal menghantar. Sila cuba lagi.'
   const m = err.match(/^Insufficient .* balance for (\d{4})\. You have ([\d.]+) day\(s\) left, but this request uses ([\d.]+) day/)
   if (m) return `Baki cuti tidak mencukupi untuk ${m[1]}. Baki anda ${m[2]} hari, tetapi permohonan ini ${m[3]} hari.`
+  const r = err.match(/^Not enough .* balance for (\d{4}): (.+) has ([\d.]+) day\(s\) left but this uses ([\d.]+)/)
+  if (r) return `Baki ${r[2]} tidak mencukupi untuk ${r[1]}: tinggal ${r[3]} hari, tetapi ini ${r[4]} hari. Hari lebihan boleh direkod sebagai Cuti Tanpa Gaji.`
+  const ov = err.match(/^(.+) already has a leave application that overlaps/)
+  if (ov) return `${ov[1]} sudah ada cuti pada tarikh ini.`
   const map: [RegExp, string][] = [
     [/overlaps with an existing/, 'Tarikh ini bertindih dengan permohonan cuti yang sedia ada.'],
     [/no working days/, 'Tarikh yang dipilih tiada hari bekerja (hujung minggu / cuti umum tidak dikira).'],
@@ -77,11 +81,23 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
   if (!state.ok) return NextResponse.json({ reason: state.reason, companyWa: COMPANY_WA }, { status: 410 })
   const emp = state.employee
   const ctx = await loadContext(emp)
+  // 经理可以替员工登记(主要是 MC):给他员工名单
+  let staff: { id: string; name: string }[] | undefined
+  if (emp.role === 'manager') {
+    const { data } = await supabaseAdmin
+      .from('employees')
+      .select('id, full_name, is_owner')
+      .eq('is_active', true)
+      .eq('employment_type', 'full_time')
+      .order('full_name', { ascending: true })
+    staff = (data || []).filter((e) => e.id !== emp.id && !e.is_owner).map((e) => ({ id: e.id as string, name: e.full_name as string }))
+  }
   return NextResponse.json({
     name: emp.full_name,
     today: toLocalDateStr(malaysiaToday()),
     companyWa: COMPANY_WA,
     ...ctx,
+    staff,
   })
 }
 
@@ -104,6 +120,10 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   const isHalfDay = form.get('is_half_day') === 'true'
   const period = form.get('half_day_period') === 'pm' ? 'pm' : 'am'
   const reason = String(form.get('reason') ?? '').trim().slice(0, 300)
+  // 经理替员工登记:employee_id = 那位员工(submitLeave 会再检查是不是经理)
+  const forIdRaw = String(form.get('employee_id') ?? '').trim()
+  const forId = forIdRaw && forIdRaw !== emp.id && /^[0-9a-f-]{36}$/.test(forIdRaw) ? forIdRaw : null
+  if (forId && emp.role !== 'manager') return NextResponse.json({ error: 'Akaun anda tidak boleh merekod cuti untuk orang lain.' }, { status: 403 })
   if (!LEAVE_TYPES.includes(leaveType)) {
     return NextResponse.json({ error: pick(lang, 'Sila pilih jenis cuti.', 'Please choose a leave type.', '请选择假期类型。') }, { status: 400 })
   }
@@ -119,7 +139,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
       return NextResponse.json({ error: pick(lang, 'Sila muat naik gambar (JPG/PNG/HEIC) atau PDF.', 'Please upload a photo (JPG/PNG/HEIC) or a PDF.', '请上传照片(JPG/PNG/HEIC)或 PDF。') }, { status: 400 })
     }
     const safeName = (file.name || 'mc').replace(/[^a-zA-Z0-9.\-_]/g, '_').slice(-80)
-    const path = `${emp.id}/${Date.now()}_${safeName}`
+    const path = `${forId ?? emp.id}/${Date.now()}_${safeName}`
     const { error } = await supabaseAdmin.storage
       .from('mc-attachments')
       .upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type || undefined, upsert: false })
@@ -137,6 +157,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     half_day_period: isHalfDay ? period : null,
     reason,
     mcAttachmentPath,
+    ...(forId ? { employeeId: forId } : {}),
   })
   if (result.status !== 200) {
     return NextResponse.json({ error: toMalay(result.body?.error) }, { status: result.status })
@@ -154,6 +175,15 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   }
   const tn = typeName[leaveType] ?? [leaveType, leaveType, leaveType]
   const summary = `${pick(lang, ...tn)}, ${fmtRange(app.start_date, app.end_date, app.is_half_day ? app.half_day_period : null)} (${fmtDays(app.total_days)})`
+  if (forId) {
+    const { data: t } = await supabaseAdmin.from('employees').select('full_name').eq('id', forId).maybeSingle()
+    const who = t?.full_name ?? ''
+    const hasMc = !!(result.body.application as { mc_attachment_path?: string | null }).mc_attachment_path
+    if (emp.whatsapp_phone) {
+      await waSendText(emp.whatsapp_phone, `✅ Direkodkan untuk ${who}\n${summary}\nStatus: diluluskan${leaveType === 'medical' ? `\nMC: ${hasMc ? 'sudah dilampirkan' : 'belum ada — pekerja boleh hantar gambar MC kepada E-Leave'}` : ''}`)
+    }
+    return NextResponse.json({ ok: true, summary: `${who} · ${summary}`, recorded: true, companyWa: COMPANY_WA })
+  }
   if (emp.whatsapp_phone) {
     await waSendText(
       emp.whatsapp_phone,

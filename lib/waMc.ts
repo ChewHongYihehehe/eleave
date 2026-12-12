@@ -1,5 +1,5 @@
 import { supabaseAdmin } from './supabaseAdmin'
-import { waDownloadMedia, waSendButtons, waSendList, waSendText } from './whatsapp'
+import { waDownloadMedia, waSendButtons, waSendList, waSendText, waSendTemplate, WA_TEMPLATES } from './whatsapp'
 import { fmtDays, fmtRange } from './notify'
 import { MC_ALLOWED_TYPES } from './mcAttachments'
 
@@ -39,14 +39,6 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
     .order('start_date', { ascending: false })
     .limit(9)
   const list = apps || []
-  if (list.length === 0) {
-    await waSendButtons(
-      to,
-      'ℹ️ Tiada cuti sakit yang menunggu MC.\nJika anda mahu mohon cuti sakit baharu, gunakan borang — MC boleh dilampirkan di sana.\n\nNo sick leave is waiting for an MC. To apply for new sick leave, use the form (you can attach the MC there).',
-      [{ id: 'm:apply', title: 'Mohon cuti' }]
-    )
-    return
-  }
 
   const file = await waDownloadMedia(media.id)
   if ('error' in file) {
@@ -63,6 +55,17 @@ export async function handleMcMedia(to: string, emp: Emp, msg: any) {
   if (error) {
     console.error('[wa mc] upload failed', error.message)
     await waSendText(to, '⚠️ MC tidak dapat disimpan. Sila cuba lagi.')
+    return
+  }
+
+  // HR 还没登记这笔病假:照片先存着,等 HR 登记病假时自动附上,并通知经理
+  if (list.length === 0) {
+    await supabaseAdmin.from('pending_mc_uploads').insert({ employee_id: emp.id, path })
+    await waSendText(
+      to,
+      '📎 MC diterima. HR akan merekod cuti sakit anda dan MC ini akan dilampirkan secara automatik.\n\nMC received. HR will record your sick leave and attach this MC automatically.'
+    )
+    await notifyManagersMc(emp)
     return
   }
 
@@ -121,4 +124,21 @@ export async function cancelMcFromChat(to: string, emp: Emp, path: string) {
     if (!used || used.length === 0) await supabaseAdmin.storage.from('mc-attachments').remove([path])
   }
   await waSendText(to, 'OK, MC tidak dilampirkan.')
+}
+
+/** 员工发了 MC、但还没有病假记录:通知所有有 WhatsApp 的经理去登记 */
+async function notifyManagersMc(emp: Emp) {
+  const { data: mgrs } = await supabaseAdmin
+    .from('employees')
+    .select('id, full_name, nickname, whatsapp_phone')
+    .eq('role', 'manager')
+    .eq('is_active', true)
+    .not('whatsapp_phone', 'is', null)
+  const text = `${emp.full_name} telah menghantar gambar MC. Sila rekod cuti sakit beliau: Menu > Rekod MC pekerja. MC akan dilampirkan secara automatik.`
+  for (const m of mgrs || []) {
+    if (m.id === emp.id || !m.whatsapp_phone) continue
+    // 24 小时内聊过天就能直接发文字;不行就用已审核的通知模板
+    const ok = await waSendText(m.whatsapp_phone, `📎 ${text}`)
+    if (!ok) await waSendTemplate(m.whatsapp_phone, WA_TEMPLATES.update, [m.nickname?.trim() || m.full_name, text])
+  }
 }
