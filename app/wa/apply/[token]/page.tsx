@@ -186,6 +186,25 @@ export default function WaApplyPage({ params }: { params: { token: string } }) {
       <div className="mx-4 mt-3 flex items-center justify-between gap-3">
         <p className="truncate text-sm text-gray-500">{info.name}</p>
       </div>
+      {/* 一打开就看到余额(已扣掉待批准的) */}
+      {(() => {
+        const show = info.balances.filter((b) => b.type === 'annual' || b.type === 'medical' || b.type === type)
+        if (show.length === 0) return null
+        const label = (k: string) => (k === 'annual' ? 'Cuti tahunan' : k === 'medical' ? 'Cuti sakit (MC)' : leaveTypeName(k, lang))
+        return (
+          <div className="mx-4 mt-2 rounded-xl bg-[#e8f5ec] px-4 py-3">
+            <p className="text-xs font-medium uppercase tracking-wide text-[#1b7f3b]">Boleh mohon lagi</p>
+            <div className="mt-1.5 flex gap-6">
+              {show.map((b) => (
+                <div key={b.type} className={b.type === type ? '' : 'opacity-60'}>
+                  <p className="text-xs text-gray-600">{label(b.type)}</p>
+                  <p className="text-xl font-semibold text-gray-900">{fmtNum(b.remaining)} <span className="text-sm font-normal text-gray-500">hari</span></p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })()}
       <div className="h-2" />
       <Card>
         <Row label={t('leaveType')}>

@@ -102,7 +102,7 @@ export async function sendManagerMenu(to: string) {
 function annualLeftText(inputs: Awaited<ReturnType<typeof loadReportInputs>>, empId: string): string {
   const yr = buildYearReport(inputs).fullTime.find((r) => r.emp.id === empId)
   if (!yr) return ''
-  return `Baki cuti tahunan: ${fmtNum(yr.alBalance)} hari\nBaki MC: ${fmtNum(Math.max(yr.mcEntitled - yr.mcTaken, 0))} hari`
+  return `Boleh mohon lagi:\n• Cuti tahunan: *${fmtNum(Math.max(yr.alBalance - yr.alPending, 0))} hari*\n• MC: *${fmtNum(Math.max(yr.mcEntitled - yr.mcTaken, 0))} hari*`
 }
 
 export async function sendApplyForm(to: string, emp: WaEmployee) {
