@@ -406,6 +406,32 @@ export async function buildMonthWorkbook(inputs: ReportInputs, month: number): P
   }
   border(s2, 5, c2.length)
 
+  // 2b) 全年 MC、无薪假(每月,到本月为止)—— HR 算薪水最看重这两样
+  const monthSheet = (type: string, title: string, withEnt: boolean) => {
+    const ws = wb.addWorksheet(`${title} ${year}`)
+    const cols = [
+      { header: 'No', key: 'no', width: 6 },
+      { header: 'Name', key: 'name', width: 32 },
+      ...months.map((m, i) => ({ header: m, key: `m${i + 1}`, width: 7, num: true })),
+      { header: `Total\n${upTo}`, key: 'total', width: 10, num: true },
+      ...(withEnt
+        ? [{ header: `Entitled\n${year}`, key: 'ent', width: 10, num: true }, { header: `Balance\nas at ${asAt}`, key: 'bal', width: 14, num: true }]
+        : []),
+    ]
+    setup(ws, `${title} ${year} by month (up to ${label})`, cols)
+    for (const r of yr.fullTime) {
+      const t = perMonth.get(r.emp.id)?.[type] || {}
+      const per: Record<string, number> = {}
+      for (let i = 1; i <= month; i++) if (t[i]) per[`m${i}`] = Math.round(t[i] * 10) / 10
+      const total = takenTo(r.emp.id, type, month)
+      const extra = withEnt ? { ent: r.mcEntitled, bal: Math.round((r.mcEntitled - total) * 10) / 10 } : {}
+      ws.addRow({ no: r.emp.employee_no ?? '', name: r.emp.full_name, ...per, total, ...extra })
+    }
+    border(ws, 5, cols.length)
+  }
+  monthSheet('medical', 'MC', true)
+  monthSheet('unpaid', 'Unpaid', false)
+
   // 3) 本月明细
   const s3 = wb.addWorksheet(`Details ${MONTHS[month - 1]}`)
   const c3 = [
